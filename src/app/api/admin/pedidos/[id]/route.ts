@@ -58,7 +58,26 @@ export async function PATCH(
     const pedidoId = Number(resolvedParams.id);
 
     const body = await req.json()
-    const { items, subtotal, total, descuento, notasCliente, datosContacto, fechaEstimadaEnvio } = body
+    const {
+        items,
+        subtotal,
+        total,
+        descuento,
+        notasCliente,
+        datosContacto,
+        fechaEstimadaEnvio,
+        carrier
+    } = body
+
+    if (
+        carrier !== undefined &&
+        !["CORREO_ARGENTINO", "ANDREANI"].includes(carrier)
+    ) {
+        return NextResponse.json(
+            { error: "Empresa de logística inválida" },
+            { status: 400 }
+        )
+    }
 
     try {
         // 0. Buscamos si existe un usuario con el email que pusiste en el formulario
@@ -98,6 +117,7 @@ export async function PATCH(
                     direccion: datosContacto.direccion,
                     localidad: datosContacto.localidad,
                     sucursalCorreo: datosContacto.sucursalCorreo,
+                    ...(carrier !== undefined ? { carrier } : {}),
                     // Si encontramos al usuario, asociamos el pedido a su cuenta.
                     // Si no existe el usuario, el pedido queda como invitado (null).
                     userId: usuarioVinculado ? usuarioVinculado.id : null

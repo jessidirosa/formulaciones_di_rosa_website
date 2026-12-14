@@ -26,6 +26,7 @@ export async function POST(req: NextRequest) {
             provincia,
             codigoPostal,
             tipoEntrega,
+            carrier,
             metodoPago,
             estado,
             items, // Array de { productoId, nombreProducto, cantidad, precioUnitario, notas }
@@ -39,6 +40,22 @@ export async function POST(req: NextRequest) {
             return NextResponse.json({ ok: false, error: "Datos incompletos" }, { status: 400 })
         }
 
+        const requiereCorreo =
+            tipoEntrega === "ENVIO_DOMICILIO" ||
+            tipoEntrega === "SUCURSAL_CORREO"
+
+        if (
+            requiereCorreo &&
+            !["CORREO_ARGENTINO", "ANDREANI"].includes(carrier)
+        ) {
+            return NextResponse.json(
+                {
+                    ok: false,
+                    error: "Seleccioná una empresa de logística válida"
+                },
+                { status: 400 }
+            )
+        }
         // Calcular subtotales
         const subtotal = items.reduce((acc: number, it: any) => acc + (it.precioUnitario * it.cantidad), 0)
         const total = subtotal + Number(costoEnvio) - Number(descuento)
@@ -68,6 +85,7 @@ export async function POST(req: NextRequest) {
                 codigoPostal,
                 tipoEntrega: tipoEntrega || "RETIRO_LOCAL",
                 metodoEnvio: tipoEntrega || "RETIRO_LOCAL",
+                carrier: requiereCorreo ? carrier : null,
                 metodoPago: metodoPago || "TRANSFERENCIA",
                 estado: estado || "confirmado",
                 subtotal: Math.round(subtotal),

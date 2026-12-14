@@ -1,6 +1,6 @@
 'use client'
 
-import { useState } from 'react'
+import { useState, useEffect } from 'react'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import {
@@ -20,6 +20,14 @@ export default function DespacharPedidoModal({ pedido, isOpen, onClose, onSucces
     const [loading, setLoading] = useState(false)
     const [manualTracking, setManualTracking] = useState('')
     const [mode, setMode] = useState<'auto' | 'manual'>('auto')
+    const [carrier, setCarrier] = useState<string>(pedido.carrier || '')
+
+    useEffect(() => {
+        if (isOpen) {
+            setCarrier(pedido.carrier || '')
+            setManualTracking(pedido.trackingNumber || '')
+        }
+    }, [isOpen, pedido.id, pedido.carrier, pedido.trackingNumber])
 
     const handleDespachoAutomatico = async () => {
         setLoading(true)
@@ -43,22 +51,48 @@ export default function DespacharPedidoModal({ pedido, isOpen, onClose, onSucces
     }
 
     const handleDespachoManual = async () => {
-        if (!manualTracking) return toast.error("Ingresá un número de seguimiento")
+        if (!carrier) {
+            return toast.error("Seleccioná la empresa de logística")
+        }
+
+        if (!manualTracking.trim()) {
+            return toast.error("Ingresá un número de seguimiento")
+        }
+
         setLoading(true)
+
         try {
-            // Esta es la ruta que creamos antes para carga manual
-            const res = await fetch(`/api/admin/pedidos/${pedido.id}/despachar`, {
-                method: 'PATCH',
-                body: JSON.stringify({
-                    trackingNumber: manualTracking,
-                    carrier: pedido.carrier // Usamos el carrier que ya tiene el pedido
-                })
-            })
-            if (res.ok) {
-                toast.success("Seguimiento cargado y cliente notificado")
-                onSuccess()
-                onClose()
+            const res = await fetch(
+                `/api/admin/pedidos/${pedido.id}/despachar`,
+                {
+                    method: 'PATCH',
+                    headers: {
+                        'Content-Type': 'application/json'
+                    },
+                    body: JSON.stringify({
+                        trackingNumber: manualTracking.trim().toUpperCase(),
+                        carrier
+                    })
+                }
+            )
+
+            const data = await res.json()
+
+            if (!res.ok || !data.ok) {
+                return toast.error(
+                    data.error || "Error al guardar el seguimiento"
+                )
             }
+
+            if (data.emailEnviado) {
+                toast.success("Seguimiento cargado y cliente notificado")
+            } else {
+                toast.warning("Despacho guardado, pero no se envió el email")
+            }
+
+            onSuccess()
+            onClose()
+
         } catch (e) {
             toast.error("Error al guardar el seguimiento")
         } finally {
@@ -101,6 +135,26 @@ export default function DespacharPedidoModal({ pedido, isOpen, onClose, onSucces
                         </div>
                     ) : (
                         <div className="space-y-3">
+                            <div className="space-y-2">
+                                <label className="text-[10px] uppercase font-bold text-[#A3B18A]">
+                                    Empresa de logística
+                                </label>
+
+                                <select
+                                    value={carrier}
+                                    onChange={(e) => setCarrier(e.target.value)}
+                                    disabled={loading}
+                                    className="w-full h-10 rounded-xl border border-[#E9E9E0] bg-white px-3 text-sm font-medium text-[#4A5D45] outline-none focus:ring-2 focus:ring-[#A3B18A]"
+                                >
+                                    <option value="">Seleccionar empresa</option>
+                                    <option value="CORREO_ARGENTINO">
+                                        Correo Argentino
+                                    </option>
+                                    <option value="ANDREANI">
+                                        Andreani
+                                    </option>
+                                </select>
+                            </div>
                             <label className="text-[10px] uppercase font-bold text-[#A3B18A]">Número de Seguimiento</label>
                             <Input
                                 placeholder="Ej: AR123456789"

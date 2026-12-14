@@ -27,6 +27,13 @@ export default function EditarPedidoModal({ pedido }: { pedido: any }) {
     })))
     const [descuento, setDescuento] = useState(pedido.descuento || 0)
     const [notasCliente, setNotasCliente] = useState(pedido.notasCliente || "")
+    const [carrier, setCarrier] = useState<string>(pedido.carrier || "")
+
+    const tipoEntrega = pedido.tipoEntrega || pedido.metodoEnvio
+
+    const requiereCorreo =
+        tipoEntrega === "ENVIO_DOMICILIO" ||
+        tipoEntrega === "SUCURSAL_CORREO"
     const [contacto, setContacto] = useState({
         nombreCliente: pedido.nombreCliente || "",
         apellidoCliente: pedido.apellidoCliente || "",
@@ -68,6 +75,7 @@ export default function EditarPedidoModal({ pedido }: { pedido: any }) {
                     total,
                     descuento,
                     notasCliente,
+                    ...(requiereCorreo && carrier ? { carrier } : {}),
                     fechaEstimadaEnvio: fechaEstimadaEnvio || null,
                     datosContacto: contacto
                 })
@@ -85,7 +93,15 @@ export default function EditarPedidoModal({ pedido }: { pedido: any }) {
     }
 
     return (
-        <Dialog open={open} onOpenChange={setOpen}>
+        <Dialog
+            open={open}
+            onOpenChange={(value) => {
+                if (value) {
+                    setCarrier(pedido.carrier || "")
+                }
+                setOpen(value)
+            }}
+        >
             <DialogTrigger asChild>
                 <Button variant="outline" size="sm" className="h-8 border-[#A3B18A] text-[#4A5D45]">Editar</Button>
             </DialogTrigger>
@@ -191,6 +207,28 @@ export default function EditarPedidoModal({ pedido }: { pedido: any }) {
                                         className="h-8 text-xs bg-white"
                                     />
                                 </div>
+
+                                {requiereCorreo && (
+                                    <div className="pt-2 border-t mt-2">
+                                        <Label className="text-[9px] uppercase font-bold text-[#4A5D45] flex items-center gap-1 mb-1">
+                                            Empresa de logística
+                                        </Label>
+
+                                        <select
+                                            value={carrier}
+                                            onChange={e => setCarrier(e.target.value)}
+                                            className="w-full h-8 text-xs bg-white border border-gray-200 rounded-xl px-3 font-semibold outline-none focus:ring-2 focus:ring-[#A3B18A]"
+                                        >
+                                            <option value="">Seleccionar empresa</option>
+                                            <option value="CORREO_ARGENTINO">
+                                                Correo Argentino
+                                            </option>
+                                            <option value="ANDREANI">
+                                                Andreani
+                                            </option>
+                                        </select>
+                                    </div>
+                                )}
                                 {pedido.tipoEntrega === 'SUCURSAL_CORREO' && (
                                     <div className="pt-2 border-t mt-2">
                                         <Label className="text-[9px] uppercase font-bold text-amber-700 flex items-center gap-1 mb-1">

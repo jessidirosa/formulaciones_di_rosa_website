@@ -41,6 +41,11 @@ export default function CrearPedidoModal() {
     const [codigoPostal, setCodigoPostal] = useState("")
 
     const [tipoEntrega, setTipoEntrega] = useState("RETIRO_LOCAL")
+    const [carrier, setCarrier] = useState("")
+
+    const requiereCorreo =
+        tipoEntrega === "ENVIO_DOMICILIO" ||
+        tipoEntrega === "SUCURSAL_CORREO"
     const [metodoPago, setMetodoPago] = useState("TRANSFERENCIA")
     const [estado, setEstado] = useState("confirmado")
     const [costoEnvio, setCostoEnvio] = useState<number | "">(0)
@@ -90,6 +95,9 @@ export default function CrearPedidoModal() {
         e.preventDefault()
         if (items.length === 0) return toast.error("Agregá al menos un producto al pedido")
         if (!nombreCliente || !emailCliente) return toast.error("Nombre y Email son obligatorios")
+        if (requiereCorreo && !carrier) {
+            return toast.error("Seleccioná la empresa de logística")
+        }
 
         setLoading(true)
         try {
@@ -107,6 +115,7 @@ export default function CrearPedidoModal() {
                     provincia,
                     codigoPostal,
                     tipoEntrega,
+                    carrier: requiereCorreo ? carrier : null,
                     metodoPago,
                     estado,
                     costoEnvio: Number(costoEnvio || 0),
@@ -136,6 +145,7 @@ export default function CrearPedidoModal() {
                 setCostoEnvio(0)
                 setDescuento(0)
                 setFechaEstimadaEnvio("")
+                setCarrier("")
                 router.refresh()
             } else {
                 toast.error(data.error || "Error al crear pedido")
@@ -219,7 +229,32 @@ export default function CrearPedidoModal() {
                                 />
                             </div>
                         </div>
+                        {requiereCorreo && (
+                            <div className="pt-2">
+                                <label
+                                    htmlFor="carrier"
+                                    className="text-[9px] uppercase font-bold text-gray-400 block mb-1"
+                                >
+                                    Empresa de logística
+                                </label>
 
+                                <select
+                                    id="carrier"
+                                    value={carrier}
+                                    onChange={e => setCarrier(e.target.value)}
+                                    required
+                                    className="w-full bg-white border border-gray-200 rounded-xl px-3 h-9 text-xs font-semibold"
+                                >
+                                    <option value="">Seleccionar empresa</option>
+                                    <option value="CORREO_ARGENTINO">
+                                        Correo Argentino
+                                    </option>
+                                    <option value="ANDREANI">
+                                        Andreani
+                                    </option>
+                                </select>
+                            </div>
+                        )}
                         {tipoEntrega !== "RETIRO_LOCAL" && (
                             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-2">
                                 <Input placeholder="Dirección (Calle y altura)" value={direccion} onChange={e => setDireccion(e.target.value)} className="bg-white rounded-xl text-xs h-9" />
