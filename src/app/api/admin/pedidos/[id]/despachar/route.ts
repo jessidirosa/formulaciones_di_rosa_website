@@ -45,7 +45,7 @@ export async function PATCH(
     if (carrier === "ANDREANI") {
         trackingUrl = `https://www.andreani.com/envio/${trackingNumber}`
     } else if (carrier === "CORREO_ARGENTINO") {
-        trackingUrl = `https://www.correoargentino.com.ar/formularios/e-commerce/seguimiento?nro=${trackingNumber}`
+        trackingUrl = `https://www.correoargentino.com.ar/formularios/e-commerce?id=${trackingNumber}`
     }
 
     try {
