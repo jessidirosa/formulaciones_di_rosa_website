@@ -333,7 +333,11 @@ export default function PedidoPublicPage({ params }: PageProps) {
                                 </div>
                             </div>
                             <a
-                                href={pedido.trackingUrl}
+                                href={
+                                    pedido.carrier === 'CORREO_ARGENTINO'
+                                        ? `https://www.correoargentino.com.ar/formularios/e-commerce?id=${pedido.trackingNumber}`
+                                        : `https://www.andreani.com/envio/${pedido.trackingNumber}`
+                                }
                                 target="_blank"
                                 rel="noopener noreferrer"
                                 className="w-full bg-blue-600 text-white py-3 rounded-xl font-bold text-[10px] uppercase tracking-widest flex items-center justify-center gap-2 hover:bg-blue-700 transition-colors"
