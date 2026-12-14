@@ -200,6 +200,13 @@ export default function PedidoPublicPage({ params }: PageProps) {
     const estadoLwr = pedido.estado.toLowerCase()
     let info = INFO_ESTADOS[estadoLwr] || { title: pedido.estado, desc: "Procesando...", next: "Pronto habrá novedades.", icon: Package, color: "bg-gray-50 text-gray-700" }
     // ✅ LÓGICA PARA RETIRO EN LABORATORIO
+    const codigoSeguimiento = String(pedido.trackingNumber ?? "").trim()
+    const codigoUrl = encodeURIComponent(codigoSeguimiento)
+    const seguimiento = pedido.carrier === "CORREO_ARGENTINO"
+        ? { empresa: "Correo Argentino", url: `https://www.correoargentino.com.ar/formularios/e-commerce?id=${codigoUrl}` }
+        : pedido.carrier === "ANDREANI"
+            ? { empresa: "Andreani", url: `https://www.andreani.com/envio/${codigoUrl}` }
+            : null
     const esRetiro = pedido.tipoEntrega === "RETIRO_LOCAL" || pedido.metodoEnvio === "RETIRO_LOCAL"
     const subtotalItems = pedido.items.reduce((acc: number, item: any) => acc + (item.subtotal || 0), 0)
     const mostrarFechaEstimada = !["enviado", "entregado", "cancelled_expired", "cancelado"].includes(estadoLwr)
@@ -301,7 +308,7 @@ export default function PedidoPublicPage({ params }: PageProps) {
                     </CardContent>
                 </Card>
 
-                {pedido.estado === "enviado" && pedido.trackingNumber && (
+                {pedido.estado === "enviado" && codigoSeguimiento && (
                     <Card className="border-blue-200 bg-blue-50 rounded-2xl overflow-hidden shadow-sm">
                         <CardContent className="p-5 space-y-4">
                             <div className="flex items-center gap-3 text-blue-700">
@@ -309,16 +316,16 @@ export default function PedidoPublicPage({ params }: PageProps) {
                                 <h3 className="font-bold uppercase text-[10px] tracking-widest">Seguimiento de Envío</h3>
                             </div>
                             <div className="flex flex-col gap-1 text-left">
-                                <p className="text-xs text-blue-600 font-medium">Empresa: <span className="font-bold">{pedido.carrier === 'CORREO_ARGENTINO' ? 'Correo Argentino' : 'Andreani'}</span></p>
+                                <p className="text-xs text-blue-600 font-medium">Empresa: <span className="font-bold">{seguimiento?.empresa ?? "Sin confirmar"}</span></p>
                                 <div className="flex flex-wrap items-center gap-2">
                                     <p className="text-sm font-bold text-blue-900 break-all">
-                                        Código: {pedido.trackingNumber}
+                                        Código: {codigoSeguimiento}
                                     </p>
                                     <button
                                         type="button"
                                         onClick={async () => {
                                             try {
-                                                await navigator.clipboard.writeText(pedido.trackingNumber)
+                                                await navigator.clipboard.writeText(codigoSeguimiento)
                                                 toast.success('Código de seguimiento copiado')
                                             } catch {
                                                 toast.error('No se pudo copiar el código')
@@ -332,18 +339,16 @@ export default function PedidoPublicPage({ params }: PageProps) {
                                     </button>
                                 </div>
                             </div>
-                            <a
-                                href={
-                                    pedido.carrier === 'CORREO_ARGENTINO'
-                                        ? `https://www.correoargentino.com.ar/formularios/e-commerce?id=${pedido.trackingNumber}`
-                                        : `https://www.andreani.com/envio/${pedido.trackingNumber}`
-                                }
-                                target="_blank"
-                                rel="noopener noreferrer"
-                                className="w-full bg-blue-600 text-white py-3 rounded-xl font-bold text-[10px] uppercase tracking-widest flex items-center justify-center gap-2 hover:bg-blue-700 transition-colors"
-                            >
-                                Rastrear Paquete <ExternalLink className="h-3 w-3" />
-                            </a>
+                            {seguimiento && (
+                                <a
+                                    href={seguimiento.url}
+                                    target="_blank"
+                                    rel="noopener noreferrer"
+                                    className="w-full bg-blue-600 text-white py-3 rounded-xl font-bold text-[10px] uppercase tracking-widest flex items-center justify-center gap-2 hover:bg-blue-700 transition-colors"
+                                >
+                                    Rastrear Paquete <ExternalLink className="h-3 w-3" />
+                                </a>
+                            )}
                         </CardContent>
                     </Card>
                 )}
