@@ -1,5 +1,7 @@
 import { Suspense } from 'react'
 import prisma from '@/lib/prisma'
+import type { Prisma } from '@prisma/client'
+import { buscarProductos } from '@/lib/catalog-search'
 import ProductGrid from '@/components/productos/ProductGrid'
 import ProductFilters from '@/components/productos/ProductFilters'
 import { Separator } from '@/components/ui/separator'
@@ -11,30 +13,39 @@ import { getServerSession } from "next-auth"
 import { authOptions } from "@/lib/auth"
 
 
-type ProductoConRelaciones = Awaited<ReturnType<typeof getProductosBase>>[number];
-
-async function getProductosBase(where: any, orderBy: any) {
-  return await prisma.producto.findMany({
+async function getProductosBase(
+  where: Prisma.ProductoWhereInput,
+  orderBy: Prisma.ProductoOrderByWithRelationInput | Prisma.ProductoOrderByWithRelationInput[],
+) {
+  return prisma.producto.findMany({
     where,
     orderBy,
-    include: {
-      presentaciones: true,
-      categorias: { include: { categoria: true } },
+    // Solo los datos que necesita la búsqueda y las tarjetas; no trae descripciones largas.
+    select: {
+      id: true,
+      nombre: true,
+      slug: true,
+      descripcionCorta: true,
+      categoria: true,
+      precio: true,
+      imagen: true,
+      stock: true,
+      destacado: true,
+      creadoEn: true,
+      presentaciones: { select: { id: true, nombre: true, precio: true, stock: true } },
+      categorias: { select: { categoria: { select: { id: true, nombre: true, slug: true } } } },
     },
   })
 }
 
-async function getProductos(searchParams?: {
+async function getProductos(searchParams: {
   categoria?: string
   busqueda?: string
   orden?: string
-}, userTags?: string | null) {
+}, userTagsPromise: Promise<string | null | undefined>) {
   try {
-    const { categoria, busqueda, orden } = searchParams || {}
-    const normalizar = (str: string) =>
-      str ? str.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '') : ''
-
-    let orderBy: any = { orden: 'asc' }
+    const { categoria, busqueda, orden } = searchParams
+    let orderBy: Prisma.ProductoOrderByWithRelationInput | Prisma.ProductoOrderByWithRelationInput[]
     switch (orden) {
       case 'precio-asc': orderBy = { precio: 'asc' }; break
       case 'precio-desc': orderBy = { precio: 'desc' }; break
@@ -43,89 +54,33 @@ async function getProductos(searchParams?: {
       default: orderBy = [{ destacado: 'desc' }, { orden: 'asc' }]
     }
 
-    const where: any = { activo: true }
+    const where: Prisma.ProductoWhereInput = { activo: true }
     if (categoria && categoria !== "todos") {
       where.categorias = { some: { categoria: { slug: categoria } } }
     }
 
-    const productosBase = await getProductosBase(where, orderBy);
-    let productos: any[] = [];
-    let productosPorNombre: any[] = [];
-    let productosPorOtros: any[] = [];
-
-    // ✅ BUSQUEDA CON JERARQUÍA: Nombre > Descripción > Categoría
-    if (busqueda && busqueda.trim() !== '') {
-      const terminos = normalizar(busqueda).split(' ').filter(t => t.length > 0)
-
-      // 1. Filtrar por Nombre (Prioridad máxima)
-      const resultadosNombreBase = productosBase.filter((p) => {
-        const nombreNorm = normalizar(p.nombre)
-        return terminos.every(term => nombreNorm.includes(term))
-      })
-
-      // Separamos los resultados de nombre por categoría
-      const nombresPublico = resultadosNombreBase.filter(p =>
-        !p.categorias.some((pc: any) => pc.categoria.slug === 'uso-profesional')
-      )
-      const nombresProfesional = resultadosNombreBase.filter(p =>
-        p.categorias.some((pc: any) => pc.categoria.slug === 'uso-profesional')
-      )
-
-      // Si el usuario es PRO, mantenemos el orden normal (o mezclado). 
-      // Si NO es PRO (o no hay sesión), mandamos los nombres profesionales al final del bloque de nombres.
-      if (userTags === 'PROFESIONAL') {
-        productosPorNombre = [...nombresProfesional, ...nombresPublico] // Prioridad al stock pro para el pro
-      } else {
-        productosPorNombre = [...nombresPublico, ...nombresProfesional] // Prioridad al stock público para el resto
-      }
-
-
-      // --- 2. PRIORIDAD: TODO LO DEMÁS (Descripción + Categoría Texto + Categorías DB) ---
-      productosPorOtros = productosBase.filter((p) => {
-        // Evitamos duplicar lo que ya encontramos por nombre
-        const yaEstaEnNombre = productosPorNombre.some(n => n.id === p.id)
-        if (yaEstaEnNombre) return false
-
-        const descNorm = normalizar(p.descripcionCorta || '')
-        const catTextoNorm = normalizar(p.categoria || '') // El campo "categoria" de texto
-
-        // Revisamos las categorías vinculadas de la tienda
-        const enCategoriasTienda = p.categorias.some((pc: any) =>
-          normalizar(pc.categoria.nombre).includes(normalizar(busqueda))
-        )
-
-        // Verificamos si los términos de búsqueda están en alguno de esos campos
-        const coincideDescripcion = terminos.every(term => descNorm.includes(term))
-        const coincideCatTexto = terminos.every(term => catTextoNorm.includes(term))
-
-        return coincideDescripcion || coincideCatTexto || enCategoriasTienda
-      })
-
-      // Unificamos todo en una sola lista respetando el orden de relevancia
-      productos = [...productosPorNombre, ...productosPorOtros]
-
-    } else {
-      // ✅ Si no hay búsqueda, mostramos todo el catálogo base
-      productosPorNombre = productosBase
-      productos = productosBase
-    }
+    // Consultas independientes en paralelo. Sin cachear precios ni stock.
+    const [productosBase, categoriasMenu, userTags] = await Promise.all([
+      getProductosBase(where, orderBy),
+      prisma.categoria.findMany({ orderBy: { nombre: "asc" } }),
+      userTagsPromise,
+    ])
+    const productos = buscarProductos(productosBase, busqueda, userTags)
 
     if (orden && orden !== 'destacados' && productos.length > 0) {
       productos.sort((a, b) => {
         if (orden === 'precio-asc') return a.precio - b.precio;
         if (orden === 'precio-desc') return b.precio - a.precio;
         if (orden === 'nombre') return a.nombre.localeCompare(b.nombre);
-        if (orden === 'nuevo') return new Date(b.creadoEn).getTime() - new Date(a.creadoEn).getTime();
+        if (orden === 'nuevo') return b.creadoEn.getTime() - a.creadoEn.getTime();
         return 0;
       });
     }
 
-    const categoriasMenu = await prisma.categoria.findMany({ orderBy: { nombre: "asc" } })
-
-    return { productos, categorias: categoriasMenu, productosPorNombre, productosPorOtros }
+    return { productos, categorias: categoriasMenu }
   } catch (error) {
     console.error(error)
-    return { productos: [], categorias: [], productosPorNombre: [], productosPorOtros: [] }
+    return { productos: [], categorias: [] }
   }
 }
 
@@ -135,8 +90,7 @@ export default async function TiendaPage({
   searchParams: Promise<{ [key: string]: string | string[] | undefined }>
 }) {
 
-  const session = await getServerSession(authOptions)
-  const userTags = (session?.user as any)?.tags // Obtenemos el tag (PROFESIONAL o null)
+  const userTagsPromise = getServerSession(authOptions).then(session => (session?.user as { tags?: string } | undefined)?.tags)
   const resolvedSearchParams = await searchParams
   const params = {
     categoria: resolvedSearchParams.categoria as string,
@@ -144,7 +98,10 @@ export default async function TiendaPage({
     orden: resolvedSearchParams.orden as string,
   }
 
-  const { productos, categorias, productosPorNombre, productosPorOtros } = await getProductos(params, userTags)
+  const [{ productos, categorias }, userTags] = await Promise.all([
+    getProductos(params, userTagsPromise),
+    userTagsPromise,
+  ])
 
   // ✅ LOGICA DE REORDENAMIENTO PARA PROFESIONALES
   let categoriasOrdenadas = [...categorias]
@@ -220,7 +177,7 @@ export default async function TiendaPage({
                     <span className="w-8 h-[1px] bg-[#A3B18A]"></span>
                     Resultados para: {params.busqueda}
                   </h2>
-                  <ProductGrid productos={productos as any} />
+                  <ProductGrid productos={productos as any} priorizarPrimerasImagenes />
                 </div>
               ) : (
                 <EmptyState />
@@ -266,7 +223,7 @@ export default async function TiendaPage({
                   )
                 })
               ) : (
-                <ProductGrid productos={productos as any} />
+                <ProductGrid productos={productos as any} priorizarPrimerasImagenes />
               )}
             </div>
           )}

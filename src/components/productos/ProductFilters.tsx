@@ -1,6 +1,6 @@
 'use client'
 
-import { useState, useEffect } from 'react'
+import { useState, useEffect, useRef, useCallback } from 'react'
 import { useRouter, useSearchParams } from 'next/navigation'
 import { Input } from '@/components/ui/input'
 import { useUser } from '@/contexts/UserContext'
@@ -32,40 +32,51 @@ export default function ProductFilters({
   const searchParams = useSearchParams()
   const { user } = useUser() // ✅ Obtenemos el usuario
   const [busqueda, setBusqueda] = useState(busquedaActual || '')
+  const timerBusqueda = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const ultimaBusqueda = useRef<string | null>(null)
 
   const isProfesional = user?.tags === 'PROFESIONAL'
   // ✅ Detectamos si el "Modo Pro" está activo actualmente
   const modoProActivo = categoriaActual === 'uso-profesional'
 
+  const navegarBusqueda = useCallback((valor: string) => {
+    const params = new URLSearchParams(searchParams.toString())
+    if (valor) {
+      params.set('busqueda', valor)
+      // Si no es modo pro, buscamos en todo el catálogo.
+      if (!modoProActivo) params.delete('categoria')
+    } else {
+      params.delete('busqueda')
+    }
+    const query = params.toString()
+    if (query === searchParams.toString() || query === ultimaBusqueda.current) return
+
+    ultimaBusqueda.current = query
+    router.push(`/tienda?${query}`, { scroll: false })
+  }, [searchParams, modoProActivo, router])
+
   useEffect(() => {
-    // Si el usuario borra todo, limpiamos la búsqueda en la URL
-    if (busqueda === "" && busquedaActual) {
-      const params = new URLSearchParams(searchParams.toString());
-      params.delete('busqueda');
-      router.push(`/tienda?${params.toString()}`, { scroll: false });
-      return;
+    if (busqueda === (busquedaActual || '')) {
+      ultimaBusqueda.current = null
+      return
     }
 
-    // Si lo que escribió es igual a lo que ya está en la URL, no hacemos nada
-    if (busqueda === (busquedaActual || '')) return;
+    // Limpiar se mantiene inmediato; al escribir evitamos una consulta por tecla.
+    if (busqueda === '') {
+      navegarBusqueda(busqueda)
+      return
+    }
 
-    // Timer para esperar a que deje de escribir (400ms)
-    const delayDebounceFn = setTimeout(() => {
-      const params = new URLSearchParams(searchParams.toString());
+    timerBusqueda.current = setTimeout(() => {
+      timerBusqueda.current = null
+      navegarBusqueda(busqueda)
+    }, 250)
 
-      if (busqueda) {
-        params.set('busqueda', busqueda);
-        // Si no es modo pro, buscamos en todo para no limitar resultados
-        if (!modoProActivo) params.delete('categoria');
-      } else {
-        params.delete('busqueda');
-      }
-
-      router.push(`/tienda?${params.toString()}`, { scroll: false });
-    }, 400);
-
-    return () => clearTimeout(delayDebounceFn);
-  }, [busqueda, modoProActivo, busquedaActual, router, searchParams]);
+    return () => {
+      if (timerBusqueda.current !== null) clearTimeout(timerBusqueda.current)
+      timerBusqueda.current = null
+    }
+  }, [busqueda, busquedaActual, navegarBusqueda])
 
   const updateSearchParams = (key: string, value: string) => {
     const params = new URLSearchParams(searchParams.toString())
@@ -80,8 +91,12 @@ export default function ProductFilters({
   }
 
   const handleSearch = (e: React.FormEvent) => {
-    e.preventDefault();
-  };
+    e.preventDefault()
+    if (timerBusqueda.current !== null) clearTimeout(timerBusqueda.current)
+    timerBusqueda.current = null
+    // El botón Buscar y Enter no tienen que esperar al debounce.
+    if (busqueda !== (busquedaActual || '')) navegarBusqueda(busqueda)
+  }
 
   const clearFilters = () => {
     setBusqueda('')
@@ -155,7 +170,7 @@ export default function ProductFilters({
 
           <div className="flex items-center justify-between lg:justify-end gap-2 w-full lg:w-auto shrink-0">
             {busqueda && (
-              <button type="button" onClick={() => { setBusqueda(''); updateSearchParams('busqueda', ''); }} className="text-gray-400 hover:text-red-500">
+              <button type="button" onClick={() => setBusqueda('')} className="text-gray-400 hover:text-red-500">
                 <X className="h-4 w-4" />
               </button>
             )}
