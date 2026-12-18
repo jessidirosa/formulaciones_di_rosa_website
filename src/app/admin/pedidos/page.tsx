@@ -3,6 +3,8 @@ export const revalidate = 0
 
 import { Fragment } from "react"
 import prisma from "@/lib/prisma"
+import type { Prisma } from "@prisma/client"
+import Form from "next/form"
 import { getServerSession } from "next-auth"
 import { authOptions } from "@/lib/auth"
 import { redirect } from "next/navigation"
@@ -38,7 +40,50 @@ interface PedidosPageProps {
         desde?: string
         hasta?: string
         mes?: string
+        pagina?: string
     }>
+}
+
+const PEDIDOS_POR_PAGINA = 25
+
+function PaginadorPedidos({ pagina, paginas, totalPedidos, params }: {
+    pagina: number
+    paginas: number
+    totalPedidos: number
+    params: Awaited<PedidosPageProps['searchParams']>
+}) {
+    if (paginas <= 1) return null
+
+    const hrefPagina = (destino: number) => {
+        const query = new URLSearchParams()
+        for (const key of ['search', 'estado', 'desde', 'hasta', 'mes'] as const) {
+            if (params[key]) query.set(key, params[key]!)
+        }
+        if (destino > 1) query.set('pagina', String(destino))
+        const queryString = query.toString()
+        return `/admin/pedidos${queryString ? `?${queryString}` : ''}`
+    }
+
+    return (
+        <nav aria-label="Paginación de pedidos" className="flex flex-wrap items-center justify-between gap-3 px-4 py-3 border-t border-gray-100">
+            <span className="text-xs text-gray-500">
+                Pedidos {(pagina - 1) * PEDIDOS_POR_PAGINA + 1}–{Math.min(pagina * PEDIDOS_POR_PAGINA, totalPedidos)} de {totalPedidos}
+            </span>
+            <div className="flex items-center gap-2">
+                {pagina > 1 ? (
+                    <Button variant="outline" size="sm" asChild>
+                        <Link href={hrefPagina(pagina - 1)} prefetch={false}>Anterior</Link>
+                    </Button>
+                ) : <Button variant="outline" size="sm" disabled>Anterior</Button>}
+                <span className="text-xs text-gray-500">Página {pagina} de {paginas}</span>
+                {pagina < paginas ? (
+                    <Button variant="outline" size="sm" asChild>
+                        <Link href={hrefPagina(pagina + 1)} prefetch={false}>Siguiente</Link>
+                    </Button>
+                ) : <Button variant="outline" size="sm" disabled>Siguiente</Button>}
+            </div>
+        </nav>
+    )
 }
 
 export default async function PedidosPage({ searchParams }: PedidosPageProps) {
@@ -99,7 +144,7 @@ export default async function PedidosPage({ searchParams }: PedidosPageProps) {
         )
     }
 
-    const where: any = {}
+    const where: Prisma.PedidoWhereInput = {}
     if (search) {
         const searchUpper = search.toUpperCase();
         where.OR = [
@@ -140,25 +185,53 @@ export default async function PedidosPage({ searchParams }: PedidosPageProps) {
         }
     }
 
-    // ✅ OPTIMIZACIÓN 3: Sacamos 'user: true' ya que todos los datos del cliente se leen directo del pedido
-    const pedidos = await prisma.pedido.findMany({
+    // Cargar solo una página de detalles, manteniendo los totales sobre TODO el filtro.
+    const paginaParam = Number(params.pagina ?? 1)
+    const paginaSolicitada = Number.isSafeInteger(paginaParam) && paginaParam > 0 ? paginaParam : 1
+
+    const cargarPedidos = (pagina: number) => prisma.pedido.findMany({
         where,
-        orderBy: [{ createdAt: "desc" }],
-        include: { items: true },
+        orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+        skip: (pagina - 1) * PEDIDOS_POR_PAGINA,
+        take: PEDIDOS_POR_PAGINA,
+        select: {
+            id: true, numero: true, createdAt: true, estado: true,
+            metodoPago: true, metodoEnvio: true, tipoEntrega: true,
+            total: true, subtotal: true, descuento: true, costoEnvio: true,
+            nombreCliente: true, apellidoCliente: true, dniCliente: true,
+            emailCliente: true, telefonoCliente: true,
+            direccion: true, localidad: true, ciudad: true, provincia: true, codigoPostal: true,
+            sucursalNombre: true, sucursalCorreo: true, carrier: true,
+            fechaEstimadaEnvio: true, notasCliente: true, publicToken: true, trackingNumber: true,
+            items: { select: { id: true, productoId: true, nombreProducto: true, cantidad: true, subtotal: true, notas: true } },
+        },
     })
 
-    // ✅ OPTIMIZACIÓN 4: Solo ejecuta la query si realmente hay algún pedido nuevo sin ver
-    const haySinVer = pedidos.some(p => p.adminSeenAt === null)
-    if (haySinVer) {
+    const resumenPromise = prisma.pedido.aggregate({
+        where,
+        _count: { _all: true, adminSeenAt: true },
+        _sum: { total: true },
+    })
+
+    // La primera página (la más frecuente) se consulta en paralelo con los totales.
+    // Las demás se ajustan al último número de página válido antes de pedir filas.
+    const [resumen, primeraPagina] = await Promise.all([
+        resumenPromise,
+        paginaSolicitada === 1 ? cargarPedidos(1) : Promise.resolve(null),
+    ])
+    const totalPedidos = resumen._count._all
+    const totalFacturado = resumen._sum.total ?? 0
+    const paginas = Math.max(1, Math.ceil(totalPedidos / PEDIDOS_POR_PAGINA))
+    const pagina = Math.min(paginaSolicitada, paginas)
+    const pedidos = primeraPagina ?? await cargarPedidos(pagina)
+
+    // Como antes, si hay algún pedido sin ver en el filtro completo, marcamos los no vistos.
+    if (resumen._count.adminSeenAt < totalPedidos) {
         prisma.pedido.updateMany({
             where: { adminSeenAt: null },
             data: { adminSeenAt: new Date() },
         }).catch(err => console.error("Error marcando vistos:", err))
     }
-
-    const totalPedidos = pedidos.length
-    // ✅ Facturación calculada directamente sobre los pedidos filtrados arriba
-    const totalFacturado = pedidos.reduce((acc: number, p) => acc + p.total, 0);
 
     return (
         <div className="container mx-auto px-4 py-10 space-y-8 text-left">
@@ -227,16 +300,17 @@ export default async function PedidosPage({ searchParams }: PedidosPageProps) {
             </div>
 
             <div className="bg-white p-4 rounded-xl border border-gray-200 shadow-sm flex flex-col lg:flex-row gap-4">
-                <form className="relative flex-1 group">
+                <Form action="/admin/pedidos" prefetch={false} className="relative flex-1 group">
                     <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-gray-400 group-focus-within:text-[#4A5D45] transition-colors" />
                     <Input
+                        key={search}
                         name="search"
                         placeholder="Buscar por código, nombre o email..."
                         defaultValue={search}
                         className="pl-10 border-[#E9E9E0] focus-visible:ring-[#4A5D45] rounded-xl"
                     />
                     <button type="submit" className="hidden" />
-                </form>
+                </Form>
                 <PedidosFiltros currentEstado={estado} />
             </div>
 
@@ -248,6 +322,7 @@ export default async function PedidosPage({ searchParams }: PedidosPageProps) {
                 </div>
                 <div className="flex gap-1">
                     <Link
+                        prefetch={false}
                         href={`?${search ? `search=${search}&` : ''}${estado !== 'activos' ? `estado=${estado}` : ''}`}
                         className={`text-[9px] px-3 py-1 rounded-md font-bold transition-all ${!mesFiltro
                             ? "bg-[#4A5D45] text-white"
@@ -264,6 +339,7 @@ export default async function PedidosPage({ searchParams }: PedidosPageProps) {
                     ].map((m) => (
                         <Link
                             key={m.n}
+                            prefetch={false}
                             href={`?mes=${m.n}${search ? `&search=${search}` : ''}${estado !== 'activos' ? `&estado=${estado}` : ''}`}
                             className={`text-[9px] px-2 py-1 rounded-md font-bold transition-all ${mesFiltro === m.n
                                 ? "bg-[#A3B18A] text-white"
@@ -281,6 +357,7 @@ export default async function PedidosPage({ searchParams }: PedidosPageProps) {
                     <CardTitle className="text-xl font-semibold text-gray-700">Listado de Órdenes</CardTitle>
                 </CardHeader>
                 <CardContent className="p-0 md:p-6">
+                    <PaginadorPedidos pagina={pagina} paginas={paginas} totalPedidos={totalPedidos} params={params} />
                     <div className="overflow-x-auto">
                         <Table>
                             <TableHeader>
@@ -448,6 +525,7 @@ export default async function PedidosPage({ searchParams }: PedidosPageProps) {
                             </TableBody>
                         </Table>
                     </div>
+                    <PaginadorPedidos pagina={pagina} paginas={paginas} totalPedidos={totalPedidos} params={params} />
                 </CardContent>
             </Card>
         </div>

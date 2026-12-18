@@ -39,9 +39,17 @@ interface Producto {
 
 interface ProductCardProps {
   producto: Producto
+  imagenPrioritaria?: boolean
 }
 
-export default function ProductCard({ producto }: ProductCardProps) {
+const priceFormatter = new Intl.NumberFormat('es-AR', {
+  style: 'currency',
+  currency: 'ARS',
+  minimumFractionDigits: 0,
+})
+const formatPrice = (price: number) => priceFormatter.format(price)
+
+export default function ProductCard({ producto, imagenPrioritaria = false }: ProductCardProps) {
   const { addItem } = useCart()
   const router = useRouter()
   const [isLoading, setIsLoading] = useState(false)
@@ -56,14 +64,6 @@ export default function ProductCard({ producto }: ProductCardProps) {
     : (producto.stock || 0)
 
   const precioTransferencia = precioBase * 0.9
-
-  const formatPrice = (price: number) => {
-    return new Intl.NumberFormat('es-AR', {
-      style: 'currency',
-      currency: 'ARS',
-      minimumFractionDigits: 0
-    }).format(price)
-  }
 
   const handleAddToCart = async (e: React.MouseEvent) => {
     e.preventDefault()
@@ -94,6 +94,8 @@ export default function ProductCard({ producto }: ProductCardProps) {
     <Card className="group overflow-hidden hover:shadow-xl transition-all duration-500 border-none bg-white rounded-2xl shadow-sm flex flex-col h-full max-w-sm mx-auto w-full text-left">
       <Link href={`/tienda/${producto.slug}`} className="relative block aspect-square overflow-hidden bg-[#F9F9F7]">
         <img
+          loading={imagenPrioritaria ? "eager" : "lazy"}
+          decoding="async"
           src={producto.imagen || '/images/placeholder-producto.jpg'}
           alt={producto.nombre}
           className="w-full h-full object-cover group-hover:scale-110 transition-transform duration-700 ease-in-out"
