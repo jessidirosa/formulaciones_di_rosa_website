@@ -11,6 +11,52 @@ await context.route('**/*',route=>new URL(route.request().url()).origin===base?r
 await context.addInitScript(()=>sessionStorage.setItem('hasSeenPromoModal','true'));
 const page=await context.newPage();
 const errors=[]; page.on('pageerror',e=>errors.push(e.message));
+async function previewPdf(button,path){
+ // The server sends inline disposition; full Chromium opens the native viewer.
+ // A headless shell without a PDF viewer may itself download an inline PDF.
+ const original=page.url();
+ let downloads=0;
+ const onDownload=()=>downloads++;
+ page.on('download',onDownload);
+ await page.evaluate(()=>{
+   const original=URL.createObjectURL;
+   window.__testPdfUrl=undefined; window.__forcedPdfDownload=false;
+   document.addEventListener('click',e=>{if(e.target.closest?.('a[download]')) window.__forcedPdfDownload=true;});
+   URL.createObjectURL=function(blob){
+     const url=original.call(URL,blob);
+     if(blob.type==='application/pdf') window.__testPdfUrl=url;
+     return url;
+   };
+ });
+ const popupEvent=page.waitForEvent('popup');
+ await button.click();
+ const popup=await popupEvent;
+ const shellDownload=popup.waitForEvent('download',{timeout:10000}).then(()=>true,()=>false);
+ popup.on('download',onDownload);
+ try {
+   await page.waitForFunction(()=>Boolean(window.__testPdfUrl));
+   const url=await page.evaluate(()=>window.__testPdfUrl);
+   assert.ok(url.startsWith('blob:'));
+   // Verify delivery to the new browser tab. The slim browser used in CI
+   // can lack a PDF viewer, so its automatic download is a browser-level
+   // fallback (not a download attribute in the app).
+   const navigated=await Promise.race([popup.waitForURL(url,{waitUntil:'commit',timeout:10000}).then(()=>true,()=>false),shellDownload.then(downloaded=>downloaded?false:new Promise(()=>{}))]);
+   if(process.env.CHROME_PATH) assert.equal(navigated,true,'Full Chromium must open the PDF');
+   if(!navigated) { assert.equal(popup.isClosed(),false); console.log('INFO headless Chromium did not display native PDF viewer; verified populated preview tab and PDF bytes'); }
+
+   const bytes=await page.evaluate(async()=>Array.from(new Uint8Array(await (await fetch(window.__testPdfUrl)).arrayBuffer())));
+   const pdf=Buffer.from(bytes);
+   assert.equal(pdf.subarray(0,5).toString(),'%PDF-');
+   require('fs').writeFileSync(path,pdf);
+   assert.equal(await page.evaluate(()=>window.__forcedPdfDownload),false,'App does not create a forced-download link');
+   if(process.env.CHROME_PATH) assert.equal(downloads,0,'Full Chromium opens inline, no forced download');
+   assert.equal(page.url(),original,'Original production screen stays open');
+ } finally {
+   page.off('download',onDownload);
+   await popup.close();
+ }
+}
+
 async function login(email){
  const csrf=await context.request.get(base+'/api/auth/csrf');
  const {csrfToken}=await csrf.json();
@@ -96,11 +142,8 @@ try{
  await page.goto(base+'/admin/produccion?etiqueta=urgente');
  await page.getByText('Etiqueta desde pedidos',{exact:true}).waitFor();
  assert.equal(await page.getByTestId('pedido-checklist').count(),1);
- const realDownload=page.waitForEvent('download');
- await page.getByRole('button',{name:'Imprimir pedidos',exact:true}).click();
- const realPdf=await realDownload; await realPdf.saveAs('/tmp/dirosa-real-browser.pdf');
- assert.equal(require('fs').readFileSync('/tmp/dirosa-real-browser.pdf').subarray(0,5).toString(),'%PDF-');
- console.log('PASS shared tags, urgent filter, PDF browser download');
+ await previewPdf(page.getByRole('button',{name:'Imprimir pedidos',exact:true}),'/tmp/dirosa-real-browser.pdf');
+ console.log('PASS shared tags, urgent filter, PDF browser preview');
 
  await page.goto(base+'/admin/produccion?responsable=yo');
  await page.getByRole('heading',{name:'P-TEST-A',exact:true}).waitFor();
@@ -144,10 +187,7 @@ try{
  console.log('PASS demo notes shared between production and simulated orders panel');
  await demo.getByRole('button',{name:'+ Urgente',exact:true}).click();
  await demo.getByRole('button',{name:'Quitar etiqueta Urgente'}).waitFor();
- const demoDownload=page.waitForEvent('download');
- await demo.getByRole('button',{name:'PDF',exact:true}).click();
- const demoPdf=await demoDownload; await demoPdf.saveAs('/tmp/dirosa-demo-browser.pdf');
- assert.equal(require('fs').readFileSync('/tmp/dirosa-demo-browser.pdf').subarray(0,5).toString(),'%PDF-');
+ await previewPdf(demo.getByRole('button',{name:'PDF',exact:true}),'/tmp/dirosa-demo-browser.pdf');
  console.log('PASS real PDF generated in isolated demo');
  await page.getByRole('button',{name:'Por producto',exact:true}).click();
  await page.getByRole('button',{name:'Todos',exact:true}).click();
@@ -157,9 +197,7 @@ try{
  assert.equal(await page.getByLabel('Responsable de P-DEMO-002').inputValue(),'2');
  await page.getByRole('button',{name:'Reiniciar prueba'}).click();
  assert.equal(await page.getByLabel('Responsable de P-DEMO-002').inputValue(),'');
- const packedDownload=page.waitForEvent('download');
- await page.getByRole('button',{name:'Imprimir pedidos',exact:true}).click();
- const packedPdf=await packedDownload; await packedPdf.saveAs('/tmp/dirosa-compact-demo.pdf');
+ await previewPdf(page.getByRole('button',{name:'Imprimir pedidos',exact:true}),'/tmp/dirosa-compact-demo.pdf');
  const {PDFDocument}=createRequire(import.meta.url)('pdf-lib');
  assert.equal((await PDFDocument.load(require('fs').readFileSync('/tmp/dirosa-compact-demo.pdf'))).getPageCount(),1,'The four sample orders fit on one sheet');
  console.log('PASS demo batch PDF fits four orders on one A4 page');

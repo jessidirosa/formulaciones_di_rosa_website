@@ -39,6 +39,6 @@ export async function GET(req: Request) {
             fechaEstimadaEnvio:p.fechaEstimadaEnvio?.toISOString()??null, responsable:asignacionProduccion?.responsable?nombreEquipo(asignacionProduccion.responsable):null,
             notasInternas:notasProduccion,items:p.items.map(({preparacion,...i})=>({...i,preparado:!!preparacion})),
         })),fuentes)
-        return new Response(new Uint8Array(bytes),{headers:{...headers,"Content-Type":"application/pdf","Content-Disposition":'attachment; filename="pedidos-produccion.pdf"'}})
+        return new Response(new Uint8Array(bytes),{headers:{...headers,"Content-Type":"application/pdf","Content-Disposition":'inline; filename="pedidos-produccion.pdf"'}})
     } catch(e) { console.error("Error generando PDF de producción:",e); return error("No se pudo generar el PDF. Intentá nuevamente.",500) }
 }

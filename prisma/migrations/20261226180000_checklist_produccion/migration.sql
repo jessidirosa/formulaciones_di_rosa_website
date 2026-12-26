@@ -9,3 +9,16 @@ CREATE TABLE "PreparacionItem" (
 );
 CREATE INDEX "Pedido_estado_fechaEstimadaEnvio_createdAt_id_idx" ON "Pedido"("estado", "fechaEstimadaEnvio", "createdAt", "id");
 CREATE INDEX "PedidoItem_pedidoId_idx" ON "PedidoItem"("pedidoId");
+
+-- Internal tables: server-side Prisma only. No client Data API access.
+ALTER TABLE "PreparacionItem" ENABLE ROW LEVEL SECURITY;
+REVOKE ALL ON TABLE "PreparacionItem" FROM PUBLIC;
+DO $$
+BEGIN
+    IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'anon') THEN
+        REVOKE ALL ON TABLE "PreparacionItem" FROM anon;
+    END IF;
+    IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'authenticated') THEN
+        REVOKE ALL ON TABLE "PreparacionItem" FROM authenticated;
+    END IF;
+END $$;

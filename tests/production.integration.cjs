@@ -206,6 +206,7 @@ async function run() {
     const result=await pdf(ca,'etiqueta=urgente')
     assert.equal(result.status,200); assert.equal(result.headers.get('content-type'),'application/pdf')
     assert.ok(result.headers.get('cache-control').includes('no-store'))
+    assert.match(result.headers.get('content-disposition'),/^inline;/)
     const buf=Buffer.from(await result.arrayBuffer())
     assert.equal(buf.subarray(0,5).toString(),'%PDF-')
     const {PDFDocument}=require('pdf-lib')

@@ -43,3 +43,20 @@ Las pruebas no ejecutan pagos, despachos ni envíos reales.
 - El checklist no cambia estados automáticamente, y las notas no bloquean el flujo ni envían notificaciones. Los endpoints requieren ADMIN; ninguna ruta pública/cliente consulta las notas.
 - La migración aditiva `20261226200000_notas_internas_produccion` agrega una tabla e índice. Aplique las tres migraciones a la base desechable antes de probar el flujo real; no aplicarlas a producción sin aprobación y revisión previa.
 - La demo incorpora un panel de pedidos simulado: al escribir una nota en Producción se ve en ese panel, y viceversa. Los datos de prueba anteriores se conservan al incorporar el nuevo campo; Reiniciar prueba los restablece.
+
+## Cuarta entrega: etiquetas e impresión
+- Etiquetas internas compartidas entre Pedidos y Producción, registradas en el historial. La consulta de producción permite filtrar por etiqueta y responsable.
+- Impresión individual o masiva (hasta 150 pedidos por archivo). PDF compacto A4, con múltiples pedidos por hoja, datos de entrega, responsable, etiquetas, checklist y notas internas pendientes. Se genera solo bajo demanda.
+- El PDF se abre en una pestaña nueva mediante una URL de tipo PDF; la respuesta HTTP declara `Content-Disposition: inline`. No se fuerza la descarga. El visor y la impresión dependen del navegador; si las ventanas emergentes están bloqueadas, se avisa al usuario. La demo usa únicamente datos ficticios.
+- Las cuatro migraciones aditivas crean cinco tablas internas y sus índices. RLS habilitado y permisos de `anon` / `authenticated` revocados en las cinco tablas nuevas; Prisma opera mediante la conexión de servidor. No se modifican permisos ni datos de tablas anteriores.
+
+## Procedimiento de publicación en producción
+1. Confirmar el proyecto Supabase correcto y realizar una copia lógica fuera de producción, privada y verificable, **antes de aplicar cualquier SQL**. En el plan Free no hay backups automáticos. Una copia dentro de la misma base no sustituye un respaldo independiente. Ver [Database backups](https://supabase.com/docs/guides/platform/backups).
+2. Consultar el esquema, restricciones, columnas y los índices en producción; comprobar el historial propio de Prisma y Supabase. La producción existente puede haberse creado mediante `db push` y carecer de registro de migraciones. En ese caso, **no ejecutar `prisma migrate deploy` sobre las migraciones históricas** ni intentar recrear la base. No ejecutar `migrate reset`, `db push --force-reset` ni `--accept-data-loss`.
+3. Registrar conteos y huellas de las tablas preexistentes sin exportar datos personales a registros de ejecución. Verificar que no existen las cinco tablas nuevas ni índices conflictivos. Usar solo las cuatro migraciones de laboratorio aprobadas, agrupadas en una transacción con un timeout corto de adquisición de locks y de ejecución. El script solo contiene DDL aditivo y permisos de tablas nuevas. Si falla, la transacción revierte; no continuar con el deploy.
+4. Verificar las cinco tablas vacías, FKs, índices, RLS y ausencia de permisos públicos. Comparar los registros preexistentes antes/después (si entran ventas durante la operación, identificar esas nuevas escrituras; jamás restaurar automáticamente un respaldo anterior ni sobrescribir ventas nuevas).
+5. Recién entonces fusionar la rama aprobada a main. Verificar el despliegue de Vercel y probar sitio público / panel autenticado, consulta de pedidos y producción, sin realizar compras, alterar pedidos reales ni enviar correos de prueba a clientes.
+6. En caso de incidencia, volver al despliegue anterior del código. Mantener las tablas de laboratorio y cualquier dato posterior a la publicación; no borrarlas como parte del rollback.
+
+### Ensayo de migración
+`tests/production.migrations.cjs` verifica conteos y huellas determinísticas de todas las tablas preexistentes con una base local previamente poblada. Prueba adicional de la protección de nuevas tablas con los roles simulados `anon` / `authenticated`. Ejecutar exclusivamente contra la base local desechable, antes y después de las migraciones (nunca en producción).
