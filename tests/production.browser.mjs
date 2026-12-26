@@ -68,6 +68,28 @@ try{
  await page.getByRole('dialog').getByText('Gestionar Pedido #P-TEST-A',{exact:true}).waitFor();
  await page.keyboard.press('Escape');
  console.log('PASS existing admin list and edit dialog');
+ // Shared DB, same note component on order administration and production.
+ const adminNotes=page.getByTestId('notas-internas').first();
+ await adminNotes.getByRole('button',{name:/Notas internas/}).click();
+ await adminNotes.getByText('Insumo ficticio pendiente de pedir',{exact:true}).waitFor();
+ await adminNotes.getByLabel('Tipo de nota').selectOption('DEMORA');
+ await adminNotes.getByLabel('Escribir nota interna').fill('Nota creada desde el panel de pedidos');
+ await adminNotes.getByRole('button',{name:'Agregar nota'}).click();
+ await adminNotes.getByText('Nota creada desde el panel de pedidos',{exact:true}).waitFor();
+ await page.goto(base+'/admin/produccion?q=P-TEST-A');
+ const prodNotes=page.getByTestId('notas-internas').first();
+ await prodNotes.getByRole('button',{name:/Notas internas/}).click();
+ await prodNotes.getByText('Nota creada desde el panel de pedidos',{exact:true}).waitFor();
+ await prodNotes.getByRole('button',{name:'Marcar resuelta',exact:true}).first().click();
+ await prodNotes.getByText('Nota creada desde el panel de pedidos',{exact:true}).waitFor({state:'hidden'});
+ await prodNotes.getByText('Insumo ficticio pendiente de pedir',{exact:true}).waitFor();
+ await page.goto(base+'/admin/pedidos?search=P-TEST-A');
+ const sharedNotes=page.getByTestId('notas-internas').first();
+ await sharedNotes.getByRole('button',{name:/Notas internas/}).click();
+ await sharedNotes.getByRole('button',{name:'Resueltas',exact:true}).click();
+ await sharedNotes.getByText('Nota creada desde el panel de pedidos',{exact:true}).waitFor();
+ console.log('PASS shared notes: added in orders, resolved in production, retained in resolved notes');
+
  await page.goto(base+'/admin/produccion?responsable=yo');
  await page.getByRole('heading',{name:'P-TEST-A',exact:true}).waitFor();
  assert.equal(await page.getByTestId('pedido-checklist').count(),1);
@@ -89,6 +111,25 @@ try{
  await demo.getByRole('button',{name:'Ver historial'}).click();
  await demo.getByText('Preparado — Loción anticaída (100 ml) ×3',{exact:true}).waitFor();
  await demo.getByText(/Socio A ·/).first().waitFor();
+ // Browser-local demo uses the same note UI and never calls the real notes API.
+ const demoNotes=demo.getByTestId('notas-internas');
+ await demoNotes.getByRole('button',{name:/Notas internas/}).click();
+ await demoNotes.getByLabel('Tipo de nota').selectOption('FALTANTE_INSUMO');
+ await demoNotes.getByLabel('Escribir nota interna').fill('Pedir insumo de prueba');
+ await demoNotes.getByRole('button',{name:'Agregar nota'}).click();
+ await demoNotes.getByText('Pedir insumo de prueba',{exact:true}).waitFor();
+ await page.getByRole('button',{name:'Panel de pedidos',exact:true}).click();
+ const demoPanel=page.getByTestId('demo-panel-pedido').filter({has:page.getByRole('heading',{name:'P-DEMO-002',exact:true})}).getByTestId('notas-internas');
+ await demoPanel.getByRole('button',{name:/Notas internas/}).click();
+ await demoPanel.getByText('Pedir insumo de prueba',{exact:true}).waitFor();
+ await demoPanel.getByRole('button',{name:'Marcar resuelta',exact:true}).click();
+ await demoPanel.getByText('No hay notas pendientes.',{exact:true}).waitFor();
+ await page.getByRole('button',{name:'Por pedido',exact:true}).click();
+ const resolved=demo.getByTestId('notas-internas');
+ await resolved.getByRole('button',{name:/Notas internas/}).click();
+ await resolved.getByRole('button',{name:'Resueltas',exact:true}).click();
+ await resolved.getByText('Pedir insumo de prueba',{exact:true}).waitFor();
+ console.log('PASS demo notes shared between production and simulated orders panel');
  await page.getByRole('button',{name:'Por producto',exact:true}).click();
  await page.getByRole('button',{name:'Todos',exact:true}).click();
  await page.getByLabel('3 unidades pendientes').first().waitFor();

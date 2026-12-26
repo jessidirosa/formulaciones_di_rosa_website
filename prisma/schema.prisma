@@ -137,6 +137,7 @@ model Pedido {
   items PedidoItem[]
   asignacionProduccion AsignacionProduccion?
   actividadProduccion ActividadProduccion[]
+  notasProduccion NotaProduccion[]
 
   // 🔹 CAMPOS DE CHECKOUT Y ENVÍO
   nombreCliente   String?
@@ -238,4 +239,20 @@ model ActividadProduccion {
   pedido Pedido @relation(fields: [pedidoId], references: [id], onDelete: Cascade)
 
   @@index([pedidoId, id])
+}
+
+model NotaProduccion {
+  id Int @id @default(autoincrement())
+  pedidoId Int
+  tipo String
+  texto String
+  autorId Int
+  autorNombre String
+  creadaEn DateTime @default(now())
+  resueltaEn DateTime?
+  resueltaPorId Int?
+  resueltaPorNombre String?
+  pedido Pedido @relation(fields: [pedidoId], references: [id], onDelete: Cascade)
+
+  @@index([pedidoId, resueltaEn, id])
 }

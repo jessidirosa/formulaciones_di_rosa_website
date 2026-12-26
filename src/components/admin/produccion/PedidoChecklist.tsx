@@ -4,10 +4,13 @@ import { useEffect, useRef, useState } from "react"
 import { CheckCircle2, Loader2, History, UserRound } from "lucide-react"
 import { toast } from "sonner"
 import type { PedidoChecklist as Pedido, Responsable, Actividad, ItemChecklist } from "@/lib/produccion"
+import type { TransporteNotas } from "@/lib/notas-produccion"
+import NotasInternasPedido from "./NotasInternasPedido"
 
 type DemoTransport = {
     marcar: (pedidoId: number, itemId: number, preparado: boolean) => Promise<ItemChecklist["preparacion"]>
     asignar: (pedidoId: number, responsableId: number | null) => Promise<void>
+    notas: TransporteNotas
     historial: (pedidoId: number, antes?: number) => Promise<{ actividades: Actividad[]; hayMas: boolean }>
 }
 export default function PedidoChecklist({ pedido, equipo, transport }: { pedido: Pedido; equipo: Responsable[]; transport?: DemoTransport }) {
@@ -166,7 +169,9 @@ export default function PedidoChecklist({ pedido, equipo, transport }: { pedido:
                 })}
             </ul>
             {completos === items.length && <p className="border-t border-[#E3E5DC] bg-emerald-50 p-3 text-sm text-emerald-800 text-center font-semibold">Checklist completo · estado comercial sin cambios</p>}
-            <div className="border-t border-[#E3E5DC] px-4 py-3">
+            <div className="border-t border-[#E3E5DC] px-4 py-3 space-y-3">
+                <NotasInternasPedido pedidoId={pedido.id} pendientesIniciales={pedido.notasInternasPendientes}
+                    transporte={transport?.notas} alCambiar={() => { if (historialAbierto) void cargarHistorial() }} />
                 <button type="button" aria-expanded={historialAbierto} onClick={() => {
                     const abierto = !historialAbierto; setHistorialAbierto(abierto)
                     if (abierto) void cargarHistorial()

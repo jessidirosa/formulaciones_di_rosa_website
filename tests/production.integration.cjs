@@ -126,6 +126,51 @@ async function run() {
     assert.equal(history.filter(h=>h.accion==='Preparado').length,4)
     assert.ok(history.some(h=>h.accion==='Sin asignar'))
   })
+  const notes=(cookie,method,body)=>fetch(base+'/api/admin/produccion/notas'+(method==='GET'?'?'+new URLSearchParams(body):''),{
+    method,headers:{cookie,'Content-Type':'application/json'},...(method==='GET'?{}:{body:JSON.stringify(body)}),
+  })
+  await test('internal notes are admin-only, validated and associated with the correct order',async()=>{
+    assert.equal((await notes(cc,'GET',{pedidoId:o1.id})).status,401)
+    assert.equal((await notes('', 'POST',{pedidoId:o1.id,tipo:'GENERAL',texto:'No permitido'})).status,401)
+    assert.equal((await notes(cc,'PATCH',{pedidoId:o1.id,notaId:1,resuelta:true})).status,401)
+    for(const bad of [{tipo:'GENERAL',texto:'   '},{tipo:'INVALID',texto:'prueba'},{tipo:'GENERAL',texto:'x'.repeat(1001)}])
+      assert.equal((await notes(ca,'POST',{pedidoId:o1.id,...bad})).status,400)
+    assert.equal((await notes(ca,'POST',{pedidoId:2147483647,tipo:'GENERAL',texto:'No existe'})).status,404)
+  })
+  await test('notes from two admins are shared, resolvable and reopenable without changing order',async()=>{
+    const original=await prisma.pedido.findUnique({where:{id:o1.id}})
+    const [r1,r2]=await Promise.all([
+      notes(ca,'POST',{pedidoId:o1.id,tipo:'FALTANTE_INSUMO',texto:'Insumo ficticio pendiente de pedir'}),
+      notes(cb,'POST',{pedidoId:o1.id,tipo:'DEMORA',texto:'Proveedor ficticio demorado'}),
+    ])
+    assert.equal(r1.status,201); assert.equal(r2.status,201)
+    const n=(await r1.json()).nota, second=(await r2.json()).nota
+    let list=await (await notes(cb,'GET',{pedidoId:o1.id,resueltas:false})).json()
+    assert.equal(list.pendientes,2); assert.ok(list.notas.some(n=>n.autorNombre==='Prueba B')); assert.ok(list.notas.some(n=>n.autorNombre==='Prueba A'))
+    assert.equal((await notes(cb,'PATCH',{pedidoId:o2.id,notaId:n.id,resuelta:true})).status,404)
+    const changes=await Promise.all([notes(ca,'PATCH',{pedidoId:o1.id,notaId:n.id,resuelta:true}),notes(cb,'PATCH',{pedidoId:o1.id,notaId:n.id,resuelta:true})])
+    assert.ok(changes.every(r=>r.status===200))
+    assert.equal(await prisma.actividadProduccion.count({where:{pedidoId:o1.id,accion:'Nota interna resuelta'}}),1)
+    list=await (await notes(cb,'GET',{pedidoId:o1.id,resueltas:true})).json()
+    assert.equal(list.pendientes,1); assert.equal(list.notas[0].id,n.id); assert.ok(list.notas[0].resueltaPorNombre)
+    assert.equal((await notes(cb,'PATCH',{pedidoId:o1.id,notaId:n.id,resuelta:false})).status,200)
+    assert.equal((await notes(ca,'GET',{pedidoId:o1.id})).status,200)
+    const current=await prisma.pedido.findUnique({where:{id:o1.id}})
+    assert.equal(current.estado,original.estado);assert.equal(current.notasCliente,original.notasCliente);assert.equal(current.total,original.total)
+    await prisma.pedido.update({where:{id:o1.id},data:{publicToken:'test-public-notas'}})
+    const publicResponse=await fetch(base+'/api/pedidos/public/test-public-notas')
+    assert.equal(publicResponse.status,200)
+    const publicBody=await publicResponse.text()
+    assert.ok(!publicBody.includes('Insumo ficticio')&&!publicBody.includes('Proveedor ficticio')&&!publicBody.includes('notasProduccion'))
+    assert.equal((await notes(ca,'PATCH',{pedidoId:o1.id,notaId:second.id,resuelta:true})).status,200)
+  })
+  await test('internal note pagination is limited; pending count covers all',async()=>{
+    await prisma.notaProduccion.createMany({data:Array.from({length:23},(_,i)=>({pedidoId:o6.id,tipo:'GENERAL',texto:'Nota de prueba '+i,autorId:a.id,autorNombre:'Prueba A'}))})
+    const first=await (await notes(ca,'GET',{pedidoId:o6.id})).json()
+    assert.equal(first.notas.length,20);assert.equal(first.pendientes,23);assert.equal(first.hayMas,true)
+    const next=await (await notes(cb,'GET',{pedidoId:o6.id,antes:first.notas.at(-1).id})).json()
+    assert.equal(next.notas.length,3);assert.equal(next.pendientes,23);assert.equal(next.hayMas,false)
+  })
   await test('pagination fixture; excludes unpaid, cancelled and shipped from group totals',async()=>{
     await prisma.pedido.createMany({data:Array.from({length:45},(_,i)=>({numero:'P-PAGE-'+i,estado:'confirmado',subtotal:100,total:100,costoEnvio:0,fechaEstimadaEnvio:new Date('2027-02-01')}))})
     const pageOrders=await prisma.pedido.findMany({where:{numero:{startsWith:'P-PAGE-'}}})

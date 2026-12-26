@@ -1,32 +1,38 @@
 "use client"
 
 import { useState, useRef, useEffect, useMemo } from "react"
-import { Factory, ListChecks, Package, RotateCcw } from "lucide-react"
+import { Factory, ListChecks, Package, RotateCcw, ClipboardList } from "lucide-react"
 import PedidoChecklist from "@/components/admin/produccion/PedidoChecklist"
 import type { PedidoChecklist as Pedido, Actividad, ItemChecklist } from "@/lib/produccion"
+import { etiquetaNota, type NotaInterna, type TransporteNotas } from "@/lib/notas-produccion"
+import NotasInternasPedido from "@/components/admin/produccion/NotasInternasPedido"
 
 const equipo = [{ id: 1, nombre: "Jessi" }, { id: 2, nombre: "Socio A" }, { id: 3, nombre: "Socia B" }]
 const item = (id: number, nombreProducto: string, cantidad: number, notas: string | null = null): ItemChecklist => ({ id, nombreProducto, cantidad, notas, preparacion: null })
 const crearPedido = (id: number, cliente: string, responsableId: number | null, items: ItemChecklist[]): Pedido => ({
     id, numero: `P-DEMO-00${id}`, nombreCliente: cliente, apellidoCliente: null, fechaEstimadaEnvio: "2027-01-07T00:00:00.000Z",
-    notasCliente: null, responsableId, items,
+    notasCliente: null, responsableId, notasInternasPendientes: 0, items,
 })
-type DemoData = { pedidos: Pedido[]; historial: Record<number, Actividad[]>; siguiente: number }
+type DemoData = { pedidos: Pedido[]; historial: Record<number, Actividad[]>; notas: Record<number, NotaInterna[]>; siguiente: number }
 const inicial = (): DemoData => ({
     pedidos: [
         crearPedido(1, "Cliente de prueba 1", 1, [item(11, "Loción anticaída (100 ml)", 2), item(12, "Shampoo nutritivo (250 ml)", 1), item(13, "Sérum simil Botox (30 ml)", 1)]),
         crearPedido(2, "Cliente de prueba 2", null, [item(21, "Loción anticaída (100 ml)", 3), item(22, "Shampoo nutritivo (250 ml)", 2), item(23, "Sérum personalizado (30 ml)", 1, "Ejemplo: revisar fórmula antes de elaborar")]),
         crearPedido(3, "Cliente de prueba 3", 2, [item(31, "Loción anticaída (100 ml)", 1), item(32, "Sérum simil Botox (30 ml)", 2)]),
         crearPedido(4, "Cliente de prueba 4", 3, [item(41, "Shampoo nutritivo (250 ml)", 4), item(42, "Ampolla centella asiática", 5)]),
-    ], historial: {}, siguiente: 1,
+    ], historial: {}, notas: {}, siguiente: 1,
 })
 const key = "dirosa-prueba-laboratorio-v1"
+function normalizar(d: DemoData): DemoData {
+    const notas = d.notas ?? {}
+    return { ...d, notas, pedidos: d.pedidos.map(p => ({ ...p, notasInternasPendientes: (notas[p.id] ?? []).filter(n => !n.resueltaEn).length })) }
+}
 
 export default function DemoLaboratorio() {
     const [datos, setDatos] = useState<DemoData>(inicial)
     const ref = useRef(datos)
     const [actorId, setActorId] = useState(1)
-    const [vista, setVista] = useState<"pedidos" | "productos">("pedidos")
+    const [vista, setVista] = useState<"pedidos" | "productos" | "panel">("pedidos")
     const [filtro, setFiltro] = useState("todos")
     const [q, setQ] = useState("")
     const [grupo, setGrupo] = useState<number[] | null>(null)
@@ -35,24 +41,49 @@ export default function DemoLaboratorio() {
     useEffect(() => {
         try {
             const saved = localStorage.getItem(key)
-            if (saved) { const d = JSON.parse(saved) as DemoData; if (Array.isArray(d.pedidos) && d.historial && Number.isInteger(d.siguiente)) { ref.current = d; setDatos(d) } }
+            if (saved) { const d = JSON.parse(saved) as DemoData; if (Array.isArray(d.pedidos) && d.historial && Number.isInteger(d.siguiente)) { ref.current = normalizar(d); setDatos(ref.current) } }
         } catch { /* Demo stays usable without local storage. */ }
         const sync = (event: StorageEvent) => {
             if (event.key !== key || !event.newValue) return
-            try { const d = JSON.parse(event.newValue) as DemoData; if (Array.isArray(d.pedidos) && d.historial) { ref.current = d; setDatos(d) } } catch {}
+            try { const d = JSON.parse(event.newValue) as DemoData; if (Array.isArray(d.pedidos) && d.historial) { ref.current = normalizar(d); setDatos(ref.current) } } catch {}
         }
         window.addEventListener("storage", sync)
         return () => window.removeEventListener("storage", sync)
     }, [])
     const guardar = (d: DemoData) => {
-        ref.current = d; setDatos(d)
-        try { localStorage.setItem(key, JSON.stringify(d)) } catch {}
+        const actual = normalizar(d)
+        ref.current = actual; setDatos(actual)
+        try { localStorage.setItem(key, JSON.stringify(actual)) } catch {}
     }
     const evento = (d: DemoData, pedidoId: number, accion: string, detalle: string): DemoData => {
         const cambio: Actividad = { id: d.siguiente, actorNombre: equipo.find(e => e.id === actorId)!.nombre, accion, detalle, creadoEn: new Date().toISOString() }
         return { ...d, siguiente: d.siguiente + 1, historial: { ...d.historial, [pedidoId]: [cambio, ...(d.historial[pedidoId] ?? [])] } }
     }
+    const notasTransport: TransporteNotas = {
+        listar: async (pedidoId, resueltas, antes) => {
+            const todas = ref.current.notas[pedidoId] ?? []
+            const filas = todas.filter(n => Boolean(n.resueltaEn) === resueltas && (!antes || n.id < antes))
+            return { notas: filas.slice(0, 20), pendientes: todas.filter(n => !n.resueltaEn).length, hayMas: filas.length > 20 }
+        },
+        crear: async (pedidoId, tipo, texto) => {
+            const d = ref.current
+            const nota: NotaInterna = { id: d.siguiente, tipo, texto, autorNombre: equipo.find(e => e.id === actorId)!.nombre,
+                creadaEn: new Date().toISOString(), resueltaEn: null, resueltaPorNombre: null }
+            guardar(evento({ ...d, siguiente: d.siguiente + 1, notas: { ...d.notas, [pedidoId]: [nota, ...(d.notas[pedidoId] ?? [])] } },
+                pedidoId, "Nota interna agregada", `${etiquetaNota(tipo)} #${nota.id}`))
+        },
+        resolver: async (pedidoId, notaId, resuelta) => {
+            const d = ref.current
+            const nota = (d.notas[pedidoId] ?? []).find(n => n.id === notaId)
+            if (!nota || Boolean(nota.resueltaEn) === resuelta) return
+            const notas = (d.notas[pedidoId] ?? []).map(n => n.id !== notaId ? n : {
+                ...n, resueltaEn: resuelta ? new Date().toISOString() : null, resueltaPorNombre: resuelta ? equipo.find(u => u.id === actorId)!.nombre : null,
+            })
+            guardar(evento({ ...d, notas: { ...d.notas, [pedidoId]: notas } }, pedidoId, resuelta ? "Nota interna resuelta" : "Nota interna reabierta", `${etiquetaNota(nota.tipo)} #${nota.id}`))
+        },
+    }
     const transport = {
+        notas: notasTransport,
         marcar: async (pedidoId: number, itemId: number, preparado: boolean) => {
             const d = ref.current
             const p = d.pedidos.find(p => p.id === pedidoId)!
@@ -91,7 +122,7 @@ export default function DemoLaboratorio() {
         }
         return [...map.values()].sort((a, b) => b.unidades - a.unidades || a.nombre.localeCompare(b.nombre))
     }, [filtrado, term])
-    const cambiarVista = (v: "pedidos" | "productos") => { setVista(v); setGrupo(null); setQ("") }
+    const cambiarVista = (v: "pedidos" | "productos" | "panel") => { setVista(v); setGrupo(null); setQ("") }
 
     return (
         <div className="max-w-6xl mx-auto px-4 py-6 sm:py-9 space-y-5 text-left">
@@ -99,7 +130,7 @@ export default function DemoLaboratorio() {
                 <strong>Entorno de prueba · 100% datos ficticios.</strong> Los cambios quedan en este navegador; no se guardan en la tienda real.
             </div>
             <div className="flex flex-wrap justify-between items-center gap-3">
-                <div><h1 className="flex items-center gap-2 text-3xl font-bold text-[#3A4031]"><Factory size={27} /> Producción</h1><p className="text-sm text-gray-600 mt-1">Probá el checklist y la asignación de responsables.</p></div>
+                <div><h1 className="flex items-center gap-2 text-3xl font-bold text-[#3A4031]"><Factory size={27} /> Producción</h1><p className="text-sm text-gray-600 mt-1">Probá el checklist, la asignación y las notas internas compartidas.</p></div>
                 <button className="flex items-center gap-2 text-sm border rounded-lg bg-white px-3 py-2 text-[#4A5D45]" onClick={() => { guardar(inicial()); setVersion(v => v + 1); setGrupo(null); setFiltro("todos"); setQ("") }}><RotateCcw size={16} /> Reiniciar prueba</button>
             </div>
             <label className="flex flex-wrap gap-2 items-center text-sm text-[#4A5D45] font-medium">
@@ -108,21 +139,34 @@ export default function DemoLaboratorio() {
                     {equipo.map(u => <option key={u.id} value={u.id}>{u.nombre}</option>)}
                 </select>
             </label>
-            <nav className="flex rounded-xl border border-[#D6D6C2] bg-white p-1 w-fit" aria-label="Vistas de producción">
+            <nav className="flex flex-wrap rounded-xl border border-[#D6D6C2] bg-white p-1 w-fit" aria-label="Vistas de producción">
                 <button className={`flex gap-2 items-center rounded-lg px-4 py-2 font-semibold text-sm ${vista === "pedidos" ? "bg-[#4A5D45] text-white" : "text-[#4A5D45]"}`} onClick={() => cambiarVista("pedidos")}><ListChecks size={17} /> Por pedido</button>
                 <button className={`flex gap-2 items-center rounded-lg px-4 py-2 font-semibold text-sm ${vista === "productos" ? "bg-[#4A5D45] text-white" : "text-[#4A5D45]"}`} onClick={() => cambiarVista("productos")}><Package size={17} /> Por producto</button>
+                <button className={`flex gap-2 items-center rounded-lg px-4 py-2 font-semibold text-sm ${vista === "panel" ? "bg-[#4A5D45] text-white" : "text-[#4A5D45]"}`} onClick={() => cambiarVista("panel")}><ClipboardList size={17} /> Panel de pedidos</button>
             </nav>
             <div className="flex flex-wrap gap-2">
                 {[{ id: "todos", nombre: "Todos" }, { id: "yo", nombre: "Mis pedidos" }, { id: "sin", nombre: "Sin asignar" }, ...equipo.map(e => ({ id: String(e.id), nombre: e.nombre }))].map(e =>
                     <button key={e.id} onClick={() => { setFiltro(e.id); setGrupo(null) }} className={`rounded-full border px-3 py-2 text-xs font-semibold ${filtro === e.id ? "bg-[#4A5D45] text-white" : "bg-white text-[#4A5D45]"}`}>{e.nombre}</button>
                 )}
             </div>
-            <input value={q} onChange={e => setQ(e.target.value)} placeholder={vista === "pedidos" ? "Buscar pedido, cliente o producto…" : "Buscar producto…"} className="w-full rounded-xl border bg-white px-4 py-3 text-sm" />
+            <input value={q} onChange={e => setQ(e.target.value)} placeholder={vista !== "productos" ? "Buscar pedido, cliente o producto…" : "Buscar producto…"} className="w-full rounded-xl border bg-white px-4 py-3 text-sm" />
             {vista === "pedidos" ? <>
                 {grupo && <button className="text-sm underline text-[#4A5D45]" onClick={() => cambiarVista("productos")}>Volver al grupo de productos</button>}
                 <p className="text-sm text-gray-600">{pedidos.length} pedidos · Marcá una línea cuando estén listas todas sus unidades.</p>
                 <div className="grid lg:grid-cols-2 gap-4 items-start">{pedidos.map(p => <PedidoChecklist key={`${p.id}-${version}`} pedido={p} equipo={equipo} transport={transport} />)}</div>
                 {!pedidos.length && <p className="p-8 bg-white rounded-xl border text-center text-gray-600">No hay pedidos para estos filtros.</p>}
+            </> : vista === "panel" ? <>
+                <p className="text-sm text-gray-600">Vista simulada del panel actual. Las mismas notas internas se comparten con Producción.</p>
+                <div className="space-y-3">{pedidos.map(p => <article key={`panel-${p.id}-${version}`} data-testid="demo-panel-pedido" className="border bg-white rounded-xl p-4 space-y-3">
+                    <div className="flex flex-wrap gap-3 justify-between items-start">
+                        <div><h2 className="font-bold text-[#3A4031]">{p.numero}</h2><p className="text-sm text-gray-600">{p.nombreCliente}</p></div>
+                        <span className="rounded-full bg-emerald-50 px-3 py-1.5 text-xs text-emerald-800 font-medium">Confirmado</span>
+                    </div>
+                    <div className="text-sm text-gray-600">{p.items.filter(i => i.preparacion).length}/{p.items.length} preparados · {equipo.find(e => e.id === p.responsableId)?.nombre ?? "Sin asignar"}</div>
+                    <NotasInternasPedido pedidoId={p.id} pendientesIniciales={p.notasInternasPendientes} transporte={notasTransport} />
+                    <button onClick={() => { setVista("pedidos"); setGrupo([p.id]); setQ("") }} className="rounded-lg border px-3 py-2 text-xs font-semibold text-[#4A5D45]">Ver checklist</button>
+                </article>)}</div>
+                {!pedidos.length && <p className="p-8 bg-white border rounded-xl text-center text-gray-600">No hay pedidos para estos filtros.</p>}
             </> : <>
                 <div className="grid grid-cols-2 gap-3">
                     <div className="rounded-xl p-4 border bg-white"><p className="text-sm text-gray-600">Unidades pendientes</p><p className="font-bold text-2xl text-[#4A5D45]">{grupos.reduce((n, g) => n + g.unidades, 0)}</p></div>

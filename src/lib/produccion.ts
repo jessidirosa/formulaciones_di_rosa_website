@@ -48,6 +48,7 @@ export type PedidoChecklist = {
     fechaEstimadaEnvio: string | null
     notasCliente: string | null
     responsableId: number | null
+    notasInternasPendientes: number
     items: ItemChecklist[]
 }
 export type GrupoProduccion = {
@@ -100,7 +101,7 @@ export async function listarPedidosProduccion({ pagina, search, grupo, responsab
         take: PEDIDOS_POR_PAGINA,
         select: {
             id: true, numero: true, nombreCliente: true, apellidoCliente: true,
-            fechaEstimadaEnvio: true, notasCliente: true, asignacionProduccion: { select: { responsableId: true } },
+            fechaEstimadaEnvio: true, notasCliente: true, _count: { select: { notasProduccion: { where: { resueltaEn: null } } } }, asignacionProduccion: { select: { responsableId: true } },
             items: {
                 orderBy: { id: "asc" },
                 select: {
@@ -110,8 +111,8 @@ export async function listarPedidosProduccion({ pagina, search, grupo, responsab
             },
         },
     })
-    const pedidos: PedidoChecklist[] = rows.map(({ asignacionProduccion, ...p }) => ({
-        ...p, responsableId: asignacionProduccion?.responsableId ?? null, fechaEstimadaEnvio: p.fechaEstimadaEnvio?.toISOString() ?? null,
+    const pedidos: PedidoChecklist[] = rows.map(({ asignacionProduccion, _count, ...p }) => ({
+        ...p, notasInternasPendientes: _count.notasProduccion, responsableId: asignacionProduccion?.responsableId ?? null, fechaEstimadaEnvio: p.fechaEstimadaEnvio?.toISOString() ?? null,
         items: p.items.map(i => ({
             ...i, preparacion: i.preparacion ? { ...i.preparacion, preparadoEn: i.preparacion.preparadoEn.toISOString() } : null,
         })),
