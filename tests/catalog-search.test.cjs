@@ -33,3 +33,20 @@ test('búsqueda vacía mantiene el orden original; sin coincidencias retorna vac
   assert.deepEqual(ids(buscarProductos(productos, ' ')), ids(productos))
   assert.deepEqual(buscarProductos(productos, 'no-existe'), [])
 })
+
+const { filtrarCatalogo } = require('../src/lib/catalog-search.ts')
+const fichas = productos.map((p, i) => ({ ...p, precio: [150, 90, 110, 100, 80, 60, 70][i], creadoEn: new Date(2026, 0, i + 1) }))
+
+test('filtro local: categoría profesional limita la búsqueda y no cambia los resultados públicos', () => {
+  assert.deepEqual(ids(filtrarCatalogo(fichas, { categoria: 'uso-profesional', busqueda: 'acido hialuronico' })), [1])
+  assert.deepEqual(ids(filtrarCatalogo(fichas, { busqueda: 'acido hialuronico' })), [3, 1, 2, 4, 5])
+})
+
+test('ordenamientos locales y limpieza del filtro no mutan el catálogo original', () => {
+  const busqueda = 'acido hialuronico'
+  assert.deepEqual(ids(filtrarCatalogo(fichas, { busqueda, orden: 'precio-asc' })), [5, 2, 4, 3, 1])
+  assert.deepEqual(ids(filtrarCatalogo(fichas, { busqueda, orden: 'precio-desc' })), [1, 3, 4, 2, 5])
+  assert.deepEqual(ids(filtrarCatalogo(fichas, { busqueda, orden: 'nuevo' })), [5, 4, 3, 2, 1])
+  assert.deepEqual(ids(filtrarCatalogo(fichas, { busqueda, orden: 'nombre' })), [1, 4, 2, 5, 3])
+  assert.deepEqual(ids(filtrarCatalogo(fichas, {})), ids(fichas))
+})
