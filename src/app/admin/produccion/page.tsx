@@ -6,11 +6,13 @@ import { ArrowLeft, Factory, ListChecks, Package, Search } from "lucide-react"
 import { authOptions } from "@/lib/auth"
 import { listarPedidosProduccion, listarGruposProduccion, listarEquipo, enteroPositivo, PEDIDOS_POR_PAGINA, GRUPOS_POR_PAGINA } from "@/lib/produccion"
 import PedidoChecklist from "@/components/admin/produccion/PedidoChecklist"
+import ImprimirPedidos from "@/components/admin/produccion/ImprimirPedidos"
+import { normalizarEtiqueta } from "@/lib/etiquetas-produccion"
 import ActualizarProduccion from "@/components/admin/produccion/ActualizarProduccion"
 
 export const dynamic = "force-dynamic"
 
-type Params = { vista?: string; q?: string; grupo?: string; pagina?: string; responsable?: string }
+type Params = { vista?: string; q?: string; grupo?: string; pagina?: string; responsable?: string; etiqueta?: string }
 function href(params: Params) {
     const query = new URLSearchParams()
     for (const [k, v] of Object.entries(params)) if (v) query.set(k, v)
@@ -42,16 +44,19 @@ export default async function ProduccionPage({ searchParams }: { searchParams: P
         q: typeof raw.q === "string" ? raw.q.trim().slice(0, 120) : undefined,
         grupo: typeof raw.grupo === "string" && raw.vista !== "productos" ? raw.grupo : undefined,
         pagina: typeof raw.pagina === "string" ? raw.pagina : undefined,
+        etiqueta: normalizarEtiqueta(raw.etiqueta)?.clave,
         responsable: raw.responsable === "yo" || raw.responsable === "sin" || enteroPositivo(raw.responsable) ? raw.responsable : undefined,
     }
     const porProducto = params.vista === "productos"
     const responsable = params.responsable === "yo" ? actor : params.responsable === "sin" ? "sin" : enteroPositivo(params.responsable)
     const [data, equipo] = await Promise.all([
         porProducto
-            ? listarGruposProduccion({ pagina: params.pagina, search: params.q, responsable }).then(data => ({ tipo: "productos" as const, ...data }))
-            : listarPedidosProduccion({ pagina: params.pagina, search: params.q, grupo: params.grupo, responsable }).then(data => ({ tipo: "pedidos" as const, ...data })),
+            ? listarGruposProduccion({ pagina: params.pagina, search: params.q, responsable, etiqueta: params.etiqueta }).then(data => ({ tipo: "productos" as const, ...data }))
+            : listarPedidosProduccion({ pagina: params.pagina, search: params.q, grupo: params.grupo, responsable, etiqueta: params.etiqueta }).then(data => ({ tipo: "pedidos" as const, ...data })),
         listarEquipo(),
     ])
+    const pdfParams = new URLSearchParams()
+    for (const k of ["q", "grupo", "responsable", "etiqueta"] as const) if (params[k]) pdfParams.set(k, params[k]!)
     const size = porProducto ? GRUPOS_POR_PAGINA : PEDIDOS_POR_PAGINA
 
     return (
@@ -67,8 +72,8 @@ export default async function ProduccionPage({ searchParams }: { searchParams: P
                 <ActualizarProduccion />
             </div>
             <nav aria-label="Vistas de producción" className="flex rounded-xl border border-[#D6D6C2] bg-white p-1 w-fit">
-                <Link prefetch={false} href={href({ responsable: params.responsable })} aria-current={!porProducto ? "page" : undefined} className={`flex items-center gap-2 px-4 py-2 rounded-lg font-semibold text-sm ${!porProducto ? "bg-[#4A5D45] text-white" : "text-[#4A5D45]"}`}><ListChecks size={17} /> Por pedido</Link>
-                <Link prefetch={false} href={href({ vista: "productos", responsable: params.responsable })} aria-current={porProducto ? "page" : undefined} className={`flex items-center gap-2 px-4 py-2 rounded-lg font-semibold text-sm ${porProducto ? "bg-[#4A5D45] text-white" : "text-[#4A5D45]"}`}><Package size={17} /> Por producto</Link>
+                <Link prefetch={false} href={href({ responsable: params.responsable, etiqueta: params.etiqueta })} aria-current={!porProducto ? "page" : undefined} className={`flex items-center gap-2 px-4 py-2 rounded-lg font-semibold text-sm ${!porProducto ? "bg-[#4A5D45] text-white" : "text-[#4A5D45]"}`}><ListChecks size={17} /> Por pedido</Link>
+                <Link prefetch={false} href={href({ vista: "productos", responsable: params.responsable, etiqueta: params.etiqueta })} aria-current={porProducto ? "page" : undefined} className={`flex items-center gap-2 px-4 py-2 rounded-lg font-semibold text-sm ${porProducto ? "bg-[#4A5D45] text-white" : "text-[#4A5D45]"}`}><Package size={17} /> Por producto</Link>
             </nav>
             <nav aria-label="Filtrar responsable" className="flex flex-wrap gap-2">
                 {[{ id: "", nombre: "Todos" }, { id: "yo", nombre: "Mis pedidos" }, { id: "sin", nombre: "Sin asignar" }, ...equipo.map(u => ({ id: String(u.id), nombre: u.nombre }))].map(u => (
@@ -77,7 +82,7 @@ export default async function ProduccionPage({ searchParams }: { searchParams: P
                         className={`rounded-full px-3 py-2 text-xs font-semibold border ${(params.responsable ?? "") === u.id ? "bg-[#4A5D45] text-white" : "bg-white text-[#4A5D45]"}`}>{u.nombre}</Link>
                 ))}
             </nav>
-            <Form action="/admin/produccion" prefetch={false} className="flex gap-2 items-center">
+            <Form action="/admin/produccion" prefetch={false} className="flex flex-wrap gap-2 items-center">
                 {porProducto && <input type="hidden" name="vista" value="productos" />}
                 {params.grupo && <input type="hidden" name="grupo" value={params.grupo} />}
                 {params.responsable && <input type="hidden" name="responsable" value={params.responsable} />}
@@ -88,18 +93,21 @@ export default async function ProduccionPage({ searchParams }: { searchParams: P
                         placeholder={porProducto ? "Buscar producto o presentación…" : "Buscar número, cliente o producto…"}
                         className="w-full border rounded-xl bg-white py-2.5 pl-10 pr-3 text-sm min-h-11" />
                 </div>
+                <input name="etiqueta" key={params.etiqueta} defaultValue={params.etiqueta ?? ""} maxLength={40} placeholder="Filtrar etiqueta…" aria-label="Filtrar etiqueta" className="border rounded-xl bg-white py-2.5 px-3 text-sm min-h-11 w-full sm:w-44" />
                 <button className="px-4 py-2.5 rounded-xl bg-[#4A5D45] text-white font-semibold text-sm min-h-11">Buscar</button>
-                {params.q && <Link prefetch={false} href={href({ ...params, q: undefined, pagina: undefined })} className="text-sm text-[#4A5D45] underline">Limpiar</Link>}
+                <Link prefetch={false} href={href({ ...params, etiqueta: params.etiqueta === "urgente" ? undefined : "urgente", pagina: undefined })} className={`text-xs rounded-full border px-3 py-2 font-semibold ${params.etiqueta === "urgente" ? "bg-red-100 text-red-800" : "bg-white text-red-700"}`}>Urgentes</Link>
+                {(params.q || params.etiqueta) && <Link prefetch={false} href={href({ ...params, q: undefined, etiqueta: undefined, pagina: undefined })} className="text-sm text-[#4A5D45] underline">Limpiar</Link>}
             </Form>
             {data.tipo === "pedidos" ? (
                 <>
                     {!!params.grupo && <div className="bg-amber-50 rounded-xl p-3 flex gap-2 items-center justify-between text-sm text-amber-900">
                         <span>{data.referencia ? `Pedidos con: ${data.referencia}` : "El producto de referencia ya no existe."}</span>
-                        <Link href={href({ vista: "productos", responsable: params.responsable })} prefetch={false} className="underline shrink-0">Ver grupos</Link>
+                        <Link href={href({ vista: "productos", responsable: params.responsable, etiqueta: params.etiqueta })} prefetch={false} className="underline shrink-0">Ver grupos</Link>
                     </div>}
                     <div className="flex flex-wrap gap-2 items-center justify-between text-sm text-gray-600">
                         <span>{data.total} pedidos</span>
                         <span>Marcá una línea cuando estén listas todas sus unidades.</span>
+                        <ImprimirPedidos href={`/api/admin/produccion/pdf?${pdfParams}`} disabled={!data.total} />
                     </div>
                     <Paginador params={params} total={data.total} pagina={data.pagina} size={size} />
                     <div className="grid lg:grid-cols-2 gap-4 items-start">
@@ -124,7 +132,7 @@ export default async function ProduccionPage({ searchParams }: { searchParams: P
                                     {g.notas && <p className="mt-1 text-xs text-amber-900 whitespace-pre-wrap break-words">Personalizado: {g.notas}</p>}
                                 </div>
                                 <strong className="text-lg text-[#4A5D45] tabular-nums shrink-0" aria-label={`${g.cantidad} unidades pendientes`}>×{g.cantidad}</strong>
-                                <Link href={href({ grupo: String(g.referencia), responsable: params.responsable })} prefetch={false} className="text-xs whitespace-nowrap font-medium rounded-lg border border-[#D6D6C2] px-2.5 py-2 text-[#4A5D45]">Ver pedidos</Link>
+                                <Link href={href({ grupo: String(g.referencia), responsable: params.responsable, etiqueta: params.etiqueta })} prefetch={false} className="text-xs whitespace-nowrap font-medium rounded-lg border border-[#D6D6C2] px-2.5 py-2 text-[#4A5D45]">Ver pedidos</Link>
                             </div>
                         ))}
                         {!data.total && <p className="text-center p-10 text-gray-600">No quedan productos pendientes para estos filtros.</p>}

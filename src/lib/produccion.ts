@@ -41,6 +41,7 @@ export async function registrarActividad(tx: Prisma.TransactionClient, pedidoId:
     await tx.actividadProduccion.create({ data: { pedidoId, actorId, actorNombre: nombreEquipo(actor), accion, detalle } })
 }
 export type PedidoChecklist = {
+    etiquetasProduccion: { clave: string; texto: string }[]
     id: number
     numero: string
     nombreCliente: string | null
@@ -60,7 +61,8 @@ export type GrupoProduccion = {
     pedidos: number
 }
 
-export async function listarPedidosProduccion({ pagina, search, grupo, responsable }: { pagina?: string; search?: string; grupo?: string; responsable?: number | "sin" }) {
+export type FiltrosProduccion = { pagina?: string; search?: string; grupo?: string; responsable?: number | "sin"; etiqueta?: string; pedidoId?: number }
+export async function filtroPedidosProduccion({ search, grupo, responsable, etiqueta, pedidoId }: FiltrosProduccion) {
     const term = search?.trim().slice(0, 120)
     const ref = enteroPositivo(grupo)
     const referencia = ref ? await prisma.pedidoItem.findUnique({
@@ -92,6 +94,13 @@ export async function listarPedidosProduccion({ pagina, search, grupo, responsab
                 }
         where.items = { some: match }
     }
+    if (etiqueta) where.etiquetasProduccion = { some: { clave: etiqueta } }
+    if (pedidoId) where.id = pedidoId
+    return { where, referencia }
+}
+export async function listarPedidosProduccion(filtros: FiltrosProduccion) {
+    const { where, referencia } = await filtroPedidosProduccion(filtros)
+    const pagina = filtros.pagina
     const total = await prisma.pedido.count({ where })
     const actual = paginaValida(pagina, total, PEDIDOS_POR_PAGINA)
     const rows = await prisma.pedido.findMany({
@@ -101,6 +110,7 @@ export async function listarPedidosProduccion({ pagina, search, grupo, responsab
         take: PEDIDOS_POR_PAGINA,
         select: {
             id: true, numero: true, nombreCliente: true, apellidoCliente: true,
+            etiquetasProduccion: { select: { clave: true, texto: true }, orderBy: { clave: "asc" } },
             fechaEstimadaEnvio: true, notasCliente: true, _count: { select: { notasProduccion: { where: { resueltaEn: null } } } }, asignacionProduccion: { select: { responsableId: true } },
             items: {
                 orderBy: { id: "asc" },
@@ -120,7 +130,7 @@ export async function listarPedidosProduccion({ pagina, search, grupo, responsab
     return { pedidos, total, pagina: actual, referencia: referencia?.nombreProducto ?? null }
 }
 
-export async function listarGruposProduccion({ pagina, search, responsable }: { pagina?: string; search?: string; responsable?: number | "sin" }) {
+export async function listarGruposProduccion({ pagina, search, responsable, etiqueta }: FiltrosProduccion) {
     const term = search?.trim().slice(0, 120) ?? ""
     // Exact identity and presentation name; personalized lines are never combined.
     // Presentation is already encoded in nombreProducto by checkout (legacy variant IDs can be null).
@@ -139,6 +149,7 @@ export async function listarGruposProduccion({ pagina, search, responsable }: { 
         WHERE p."estado" IN (${Prisma.join(ESTADOS_PRODUCCION)})
             AND prep."pedidoItemId" IS NULL
             ${responsableFiltro}
+            ${etiqueta ? Prisma.sql`AND EXISTS (SELECT 1 FROM "EtiquetaProduccion" e WHERE e."pedidoId" = p."id" AND e."clave" = ${etiqueta})` : Prisma.empty}
             AND i."cantidad" > 0
             AND strpos(lower(i."nombreProducto"), lower(${term})) > 0
         GROUP BY i."nombreProducto", i."productoId", NULLIF(i."notas", ''),

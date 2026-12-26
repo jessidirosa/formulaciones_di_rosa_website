@@ -89,6 +89,18 @@ try{
  await sharedNotes.getByRole('button',{name:'Resueltas',exact:true}).click();
  await sharedNotes.getByText('Nota creada desde el panel de pedidos',{exact:true}).waitFor();
  console.log('PASS shared notes: added in orders, resolved in production, retained in resolved notes');
+ await page.getByRole('button',{name:'Etiqueta',exact:true}).first().click();
+ await page.getByLabel('Nueva etiqueta').fill('Etiqueta desde pedidos');
+ await page.getByRole('button',{name:'Agregar',exact:true}).first().click();
+ await page.getByText('Etiqueta desde pedidos',{exact:true}).waitFor();
+ await page.goto(base+'/admin/produccion?etiqueta=urgente');
+ await page.getByText('Etiqueta desde pedidos',{exact:true}).waitFor();
+ assert.equal(await page.getByTestId('pedido-checklist').count(),1);
+ const realDownload=page.waitForEvent('download');
+ await page.getByRole('button',{name:'Imprimir pedidos',exact:true}).click();
+ const realPdf=await realDownload; await realPdf.saveAs('/tmp/dirosa-real-browser.pdf');
+ assert.equal(require('fs').readFileSync('/tmp/dirosa-real-browser.pdf').subarray(0,5).toString(),'%PDF-');
+ console.log('PASS shared tags, urgent filter, PDF browser download');
 
  await page.goto(base+'/admin/produccion?responsable=yo');
  await page.getByRole('heading',{name:'P-TEST-A',exact:true}).waitFor();
@@ -130,6 +142,13 @@ try{
  await resolved.getByRole('button',{name:'Resueltas',exact:true}).click();
  await resolved.getByText('Pedir insumo de prueba',{exact:true}).waitFor();
  console.log('PASS demo notes shared between production and simulated orders panel');
+ await demo.getByRole('button',{name:'+ Urgente',exact:true}).click();
+ await demo.getByRole('button',{name:'Quitar etiqueta Urgente'}).waitFor();
+ const demoDownload=page.waitForEvent('download');
+ await demo.getByRole('button',{name:'PDF',exact:true}).click();
+ const demoPdf=await demoDownload; await demoPdf.saveAs('/tmp/dirosa-demo-browser.pdf');
+ assert.equal(require('fs').readFileSync('/tmp/dirosa-demo-browser.pdf').subarray(0,5).toString(),'%PDF-');
+ console.log('PASS real PDF generated in isolated demo');
  await page.getByRole('button',{name:'Por producto',exact:true}).click();
  await page.getByRole('button',{name:'Todos',exact:true}).click();
  await page.getByLabel('3 unidades pendientes').first().waitFor();

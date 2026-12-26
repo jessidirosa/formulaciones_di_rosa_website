@@ -6,11 +6,16 @@ import { toast } from "sonner"
 import type { PedidoChecklist as Pedido, Responsable, Actividad, ItemChecklist } from "@/lib/produccion"
 import type { TransporteNotas } from "@/lib/notas-produccion"
 import NotasInternasPedido from "./NotasInternasPedido"
+import EtiquetasPedido from "./EtiquetasPedido"
+import ImprimirPedidos from "./ImprimirPedidos"
+import type { TransporteEtiquetas } from "@/lib/etiquetas-produccion"
 
 type DemoTransport = {
     marcar: (pedidoId: number, itemId: number, preparado: boolean) => Promise<ItemChecklist["preparacion"]>
     asignar: (pedidoId: number, responsableId: number | null) => Promise<void>
     notas: TransporteNotas
+    etiquetas: TransporteEtiquetas
+    imprimir: (pedidoId: number) => Promise<Uint8Array>
     historial: (pedidoId: number, antes?: number) => Promise<{ actividades: Actividad[]; hayMas: boolean }>
 }
 export default function PedidoChecklist({ pedido, equipo, transport }: { pedido: Pedido; equipo: Responsable[]; transport?: DemoTransport }) {
@@ -125,6 +130,10 @@ export default function PedidoChecklist({ pedido, equipo, transport }: { pedido:
                     <span className={`shrink-0 rounded-full px-3 py-1.5 text-xs font-semibold ${completos === items.length ? "bg-emerald-100 text-emerald-800" : "bg-white border border-[#D6D6C2] text-[#4A5D45]"}`}>
                         {completos}/{items.length} preparados
                     </span>
+                </div>
+                <div className="flex justify-between gap-2 items-start">
+                    <EtiquetasPedido pedidoId={pedido.id} iniciales={pedido.etiquetasProduccion} transporte={transport?.etiquetas} />
+                    <div className="mt-3 shrink-0"><ImprimirPedidos individual href={`/api/admin/produccion/pdf?pedidoId=${pedido.id}`} generar={transport ? () => transport.imprimir(pedido.id) : undefined} /></div>
                 </div>
                 <label className="flex items-center gap-2 mt-3 text-sm text-[#4A5D45] font-medium">
                     <UserRound size={16} className="shrink-0" />

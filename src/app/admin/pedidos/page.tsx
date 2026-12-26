@@ -32,6 +32,7 @@ import { obtenerResumenCapacidad, formatearFechaArgentina } from "@/lib/capacity
 import BotonSaltoSemana from "@/components/admin/BotonSaltoSemana"
 import EditarPedidoModal from "@/components/admin/EditarPedidoModal"
 import CrearPedidoModal from "@/components/admin/CrearPedidoModal"
+import EtiquetasPedido from "@/components/admin/produccion/EtiquetasPedido"
 import NotasInternasPedido from "@/components/admin/produccion/NotasInternasPedido"
 
 interface PedidosPageProps {
@@ -203,7 +204,7 @@ export default async function PedidosPage({ searchParams }: PedidosPageProps) {
             emailCliente: true, telefonoCliente: true,
             direccion: true, localidad: true, ciudad: true, provincia: true, codigoPostal: true,
             sucursalNombre: true, sucursalCorreo: true, carrier: true,
-            fechaEstimadaEnvio: true, notasCliente: true, _count: { select: { notasProduccion: { where: { resueltaEn: null } } } }, publicToken: true, trackingNumber: true,
+            fechaEstimadaEnvio: true, etiquetasProduccion: { select: { clave: true, texto: true }, orderBy: { clave: "asc" } }, notasCliente: true, _count: { select: { notasProduccion: { where: { resueltaEn: null } } } }, publicToken: true, trackingNumber: true,
             items: { select: { id: true, productoId: true, nombreProducto: true, cantidad: true, subtotal: true, notas: true } },
         },
     })
@@ -523,6 +524,7 @@ export default async function PedidosPage({ searchParams }: PedidosPageProps) {
                                                     </div>
                                                 </div>
                                                 <div className="mt-2">
+                                                    <EtiquetasPedido pedidoId={pedido.id} iniciales={pedido.etiquetasProduccion} />
                                                     <NotasInternasPedido pedidoId={pedido.id} pendientesIniciales={pedido._count.notasProduccion} />
                                                 </div>
                                             </TableCell>

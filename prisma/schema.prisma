@@ -138,6 +138,7 @@ model Pedido {
   asignacionProduccion AsignacionProduccion?
   actividadProduccion ActividadProduccion[]
   notasProduccion NotaProduccion[]
+  etiquetasProduccion EtiquetaProduccion[]
 
   // 🔹 CAMPOS DE CHECKOUT Y ENVÍO
   nombreCliente   String?
@@ -255,4 +256,14 @@ model NotaProduccion {
   pedido Pedido @relation(fields: [pedidoId], references: [id], onDelete: Cascade)
 
   @@index([pedidoId, resueltaEn, id])
+}
+
+model EtiquetaProduccion {
+  pedidoId Int
+  clave String
+  texto String
+  pedido Pedido @relation(fields: [pedidoId], references: [id], onDelete: Cascade)
+
+  @@id([pedidoId, clave])
+  @@index([clave])
 }
