@@ -79,6 +79,7 @@ model User {
   codigoPostal String?
 
   pedidos Pedido[]
+  preparaciones PreparacionItem[]
 }
 
 model Pedido {
@@ -151,6 +152,8 @@ model Pedido {
 
   notasCliente       String?
   fechaEstimadaEnvio DateTime?
+
+  @@index([estado, fechaEstimadaEnvio, createdAt, id])
 }
 
 model PedidoItem {
@@ -164,6 +167,17 @@ model PedidoItem {
 
   pedido   Pedido    @relation(fields: [pedidoId], references: [id])
   producto Producto? @relation(fields: [productoId], references: [id])
+  preparacion PreparacionItem?
+
+  @@index([pedidoId])
+}
+
+model PreparacionItem {
+  pedidoItemId Int @id
+  preparadoEn DateTime @default(now())
+  preparadoPorId Int?
+  item PedidoItem @relation(fields: [pedidoItemId], references: [id], onDelete: Cascade)
+  preparadoPor User? @relation(fields: [preparadoPorId], references: [id], onDelete: SetNull)
 }
 
 model Cupon {

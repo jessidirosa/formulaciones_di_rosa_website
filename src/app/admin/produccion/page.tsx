@@ -1,0 +1,122 @@
+import { getServerSession } from "next-auth"
+import { redirect } from "next/navigation"
+import Link from "next/link"
+import Form from "next/form"
+import { ArrowLeft, Factory, ListChecks, Package, Search } from "lucide-react"
+import { authOptions } from "@/lib/auth"
+import { listarPedidosProduccion, listarGruposProduccion, PEDIDOS_POR_PAGINA, GRUPOS_POR_PAGINA } from "@/lib/produccion"
+import PedidoChecklist from "@/components/admin/produccion/PedidoChecklist"
+import ActualizarProduccion from "@/components/admin/produccion/ActualizarProduccion"
+
+export const dynamic = "force-dynamic"
+
+type Params = { vista?: string; q?: string; grupo?: string; pagina?: string }
+function href(params: Params) {
+    const query = new URLSearchParams()
+    for (const [k, v] of Object.entries(params)) if (v) query.set(k, v)
+    return "/admin/produccion" + (query.size ? "?" + query.toString() : "")
+}
+function Paginador({ params, total, pagina, size }: { params: Params; total: number; pagina: number; size: number }) {
+    const paginas = Math.max(1, Math.ceil(total / size))
+    if (paginas <= 1) return null
+    return (
+        <nav aria-label="Paginación de producción" className="flex flex-wrap gap-3 justify-between items-center text-sm text-gray-600">
+            <span>{(pagina - 1) * size + 1}–{Math.min(pagina * size, total)} de {total}</span>
+            <div className="flex items-center gap-3">
+                {pagina > 1 && <Link prefetch={false} className="rounded-lg border bg-white px-3 py-2" href={href({ ...params, pagina: String(pagina - 1) })}>Anterior</Link>}
+                <span>Página {pagina} de {paginas}</span>
+                {pagina < paginas && <Link prefetch={false} className="rounded-lg border bg-white px-3 py-2" href={href({ ...params, pagina: String(pagina + 1) })}>Siguiente</Link>}
+            </div>
+        </nav>
+    )
+}
+
+export default async function ProduccionPage({ searchParams }: { searchParams: Promise<Params> }) {
+    const session = await getServerSession(authOptions)
+    if ((session?.user as { role?: string } | undefined)?.role !== "ADMIN") redirect("/mi-cuenta/login")
+    const raw = await searchParams
+    const params: Params = {
+        vista: raw.vista === "productos" ? "productos" : undefined,
+        q: typeof raw.q === "string" ? raw.q.trim().slice(0, 120) : undefined,
+        grupo: typeof raw.grupo === "string" && raw.vista !== "productos" ? raw.grupo : undefined,
+        pagina: typeof raw.pagina === "string" ? raw.pagina : undefined,
+    }
+    const porProducto = params.vista === "productos"
+    const data = porProducto
+        ? { tipo: "productos" as const, ...await listarGruposProduccion({ pagina: params.pagina, search: params.q }) }
+        : { tipo: "pedidos" as const, ...await listarPedidosProduccion({ pagina: params.pagina, search: params.q, grupo: params.grupo }) }
+    const size = porProducto ? GRUPOS_POR_PAGINA : PEDIDOS_POR_PAGINA
+
+    return (
+        <div className="max-w-6xl mx-auto px-4 py-6 sm:py-9 space-y-5 text-left">
+            <Link prefetch={false} href="/admin/pedidos" className="inline-flex items-center gap-2 text-sm text-[#4A5D45] font-medium">
+                <ArrowLeft size={16} /> Pedidos
+            </Link>
+            <div className="flex flex-wrap items-center justify-between gap-3">
+                <div>
+                    <h1 className="text-3xl font-bold text-[#3A4031] flex gap-2 items-center"><Factory size={27} /> Producción</h1>
+                    <p className="text-sm text-gray-600 mt-1">Pedidos confirmados y en laboratorio.</p>
+                </div>
+                <ActualizarProduccion />
+            </div>
+            <nav aria-label="Vistas de producción" className="flex rounded-xl border border-[#D6D6C2] bg-white p-1 w-fit">
+                <Link prefetch={false} href={href({})} aria-current={!porProducto ? "page" : undefined} className={`flex items-center gap-2 px-4 py-2 rounded-lg font-semibold text-sm ${!porProducto ? "bg-[#4A5D45] text-white" : "text-[#4A5D45]"}`}><ListChecks size={17} /> Por pedido</Link>
+                <Link prefetch={false} href={href({ vista: "productos" })} aria-current={porProducto ? "page" : undefined} className={`flex items-center gap-2 px-4 py-2 rounded-lg font-semibold text-sm ${porProducto ? "bg-[#4A5D45] text-white" : "text-[#4A5D45]"}`}><Package size={17} /> Por producto</Link>
+            </nav>
+            <Form action="/admin/produccion" prefetch={false} className="flex gap-2 items-center">
+                {porProducto && <input type="hidden" name="vista" value="productos" />}
+                {params.grupo && <input type="hidden" name="grupo" value={params.grupo} />}
+                <div className="relative flex-1">
+                    <Search size={16} className="absolute left-3 top-3.5 text-gray-400" />
+                    <input name="q" key={params.q} defaultValue={params.q ?? ""} maxLength={120}
+                        aria-label={porProducto ? "Buscar producto" : "Buscar pedido o producto"}
+                        placeholder={porProducto ? "Buscar producto o presentación…" : "Buscar número, cliente o producto…"}
+                        className="w-full border rounded-xl bg-white py-2.5 pl-10 pr-3 text-sm min-h-11" />
+                </div>
+                <button className="px-4 py-2.5 rounded-xl bg-[#4A5D45] text-white font-semibold text-sm min-h-11">Buscar</button>
+                {params.q && <Link prefetch={false} href={href({ ...params, q: undefined, pagina: undefined })} className="text-sm text-[#4A5D45] underline">Limpiar</Link>}
+            </Form>
+            {data.tipo === "pedidos" ? (
+                <>
+                    {!!params.grupo && <div className="bg-amber-50 rounded-xl p-3 flex gap-2 items-center justify-between text-sm text-amber-900">
+                        <span>{data.referencia ? `Pedidos con: ${data.referencia}` : "El producto de referencia ya no existe."}</span>
+                        <Link href={href({ vista: "productos" })} prefetch={false} className="underline shrink-0">Ver grupos</Link>
+                    </div>}
+                    <div className="flex flex-wrap gap-2 items-center justify-between text-sm text-gray-600">
+                        <span>{data.total} pedidos</span>
+                        <span>Marcá una línea cuando estén listas todas sus unidades.</span>
+                    </div>
+                    <Paginador params={params} total={data.total} pagina={data.pagina} size={size} />
+                    <div className="grid lg:grid-cols-2 gap-4 items-start">
+                        {data.pedidos.map(pedido => <PedidoChecklist key={pedido.id} pedido={pedido} />)}
+                    </div>
+                    {!data.total && <p className="text-center rounded-xl border bg-white p-10 text-gray-600">No hay pedidos para estos filtros.</p>}
+                </>
+            ) : (
+                <>
+                    <div className="grid grid-cols-2 gap-3">
+                        <div className="rounded-xl p-4 border bg-white"><p className="text-sm text-gray-600">Unidades pendientes</p><p className="text-2xl font-bold text-[#4A5D45]">{data.unidades.toLocaleString("es-AR")}</p></div>
+                        <div className="rounded-xl p-4 border bg-white"><p className="text-sm text-gray-600">Grupos de producción</p><p className="text-2xl font-bold text-[#4A5D45]">{data.total.toLocaleString("es-AR")}</p></div>
+                    </div>
+                    <p className="text-sm text-gray-600">Se agrupan nombres y presentaciones exactos. Las líneas con notas quedan separadas para evitar mezclar preparaciones personalizadas.</p>
+                    <Paginador params={params} total={data.total} pagina={data.pagina} size={size} />
+                    <div className="rounded-xl border bg-white divide-y overflow-hidden">
+                        {data.grupos.map(g => (
+                            <div key={g.referencia} className="flex items-center gap-3 p-3 sm:p-4">
+                                <div className="min-w-0 flex-1">
+                                    <h2 className="text-sm sm:text-base font-semibold text-[#3A4031] break-words">{g.nombreProducto}</h2>
+                                    <p className="text-xs text-gray-600">{g.pedidos} {g.pedidos === 1 ? "pedido" : "pedidos"}{g.productoId === null ? " · verificar presentación" : ""}</p>
+                                    {g.notas && <p className="mt-1 text-xs text-amber-900 whitespace-pre-wrap break-words">Personalizado: {g.notas}</p>}
+                                </div>
+                                <strong className="text-lg text-[#4A5D45] tabular-nums shrink-0" aria-label={`${g.cantidad} unidades pendientes`}>×{g.cantidad}</strong>
+                                <Link href={href({ grupo: String(g.referencia) })} prefetch={false} className="text-xs whitespace-nowrap font-medium rounded-lg border border-[#D6D6C2] px-2.5 py-2 text-[#4A5D45]">Ver pedidos</Link>
+                            </div>
+                        ))}
+                        {!data.total && <p className="text-center p-10 text-gray-600">No quedan productos pendientes para estos filtros.</p>}
+                    </div>
+                </>
+            )}
+            <Paginador params={params} total={data.total} pagina={data.pagina} size={size} />
+        </div>
+    )
+}

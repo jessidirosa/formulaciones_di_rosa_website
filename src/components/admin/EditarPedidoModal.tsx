@@ -2,6 +2,7 @@
 
 import { useState } from "react"
 import { useRouter } from "next/navigation"
+import { toast } from "sonner"
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger, DialogFooter } from "@/components/ui/dialog"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
@@ -66,6 +67,9 @@ export default function EditarPedidoModal({ pedido }: { pedido: any }) {
                 headers: { "Content-Type": "application/json" },
                 body: JSON.stringify({
                     items: items.map((item: any) => ({
+                        // New local rows use a timestamp; only persisted rows carry an ID.
+                        id: Number.isInteger(item.id) && item.id > 0 && item.id <= 2147483647 ? item.id : null,
+                        notas: item.notas ?? null,
                         productoId: item.productoId,
                         nombreProducto: item.nombreProducto,
                         cantidad: item.cantidad,
@@ -84,9 +88,13 @@ export default function EditarPedidoModal({ pedido }: { pedido: any }) {
             if (res.ok) {
                 setOpen(false)
                 router.refresh()
+            } else {
+                const data = await res.json().catch(() => ({}))
+                toast.error(data.error || "No se pudo actualizar el pedido.")
             }
         } catch (error) {
             console.error(error)
+            toast.error("No se pudo actualizar el pedido.")
         } finally {
             setLoading(false)
         }
@@ -97,6 +105,9 @@ export default function EditarPedidoModal({ pedido }: { pedido: any }) {
             open={open}
             onOpenChange={(value) => {
                 if (value) {
+                    setItems(pedido.items.map((item: any) => ({
+                        ...item, precioUnitario: item.precioUnitario || (item.subtotal / item.cantidad)
+                    })))
                     setCarrier(pedido.carrier || "")
                 }
                 setOpen(value)

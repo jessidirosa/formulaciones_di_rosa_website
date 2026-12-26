@@ -86,29 +86,55 @@ export async function PATCH(
             select: { id: true }
         });
 
-        await prisma.$transaction([
-            // 1. Borramos los items actuales
-            prisma.pedidoItem.deleteMany({ where: { pedidoId } }),
-
-            // 2. Creamos los nuevos items (incluyendo personalizados)
-            prisma.pedidoItem.createMany({
-                data: items.map((item: any) => ({
-                    pedidoId: pedidoId,
-                    productoId: item.productoId || null,
-                    nombreProducto: item.nombreProducto,
-                    cantidad: item.cantidad,
-                    subtotal: item.subtotal,
-                })),
-            }),
-
-            // 3. Actualizamos el pedido con TODA la información nueva
-            prisma.pedido.update({
+        const actualizado = await prisma.$transaction(async (tx) => {
+            // Serialize editing and checklist changes for the same order.
+            const [pedido] = await tx.$queryRaw<{ id: number }[]>`
+                SELECT "id" FROM "Pedido" WHERE "id" = ${pedidoId} FOR UPDATE
+            `
+            if (!pedido) return false
+            const anteriores = await tx.pedidoItem.findMany({ where: { pedidoId } })
+            const byId = new Map(anteriores.map(i => [i.id, i]))
+            const conservar: number[] = []
+            const nuevos: { pedidoId: number; productoId: number | null; nombreProducto: string; cantidad: number; subtotal: number; notas: string | null }[] = []
+            const cambios: { id: number; subtotal: number }[] = []
+            const usados = new Set<number>()
+            for (const item of items) {
+                // Older open forms did not send IDs. Recover a unique unchanged line only;
+                // new rows from the current form explicitly send null.
+                const candidatos = item.id === undefined ? anteriores.filter(i =>
+                    !usados.has(i.id) && i.productoId === (item.productoId || null) &&
+                    i.nombreProducto === item.nombreProducto && i.cantidad === item.cantidad &&
+                    (item.notas === undefined || i.notas === item.notas)
+                ) : []
+                const previo = item.id === undefined
+                    ? candidatos.length === 1 ? candidatos[0] : undefined
+                    : item.id === null ? undefined : byId.get(item.id)
+                if (item.id != null && (!previo || usados.has(item.id))) return false
+                if (previo) usados.add(previo.id)
+                const data = {
+                    pedidoId, productoId: item.productoId || null,
+                    nombreProducto: item.nombreProducto, cantidad: item.cantidad,
+                    subtotal: item.subtotal, notas: item.notas ?? previo?.notas ?? null,
+                }
+                if (previo && previo.productoId === data.productoId && previo.nombreProducto === data.nombreProducto &&
+                    previo.cantidad === data.cantidad && previo.notas === data.notas) {
+                    // Keep preparation when only prices/contact info changed.
+                    conservar.push(previo.id)
+                    if (previo.subtotal !== data.subtotal) cambios.push({ id: previo.id, subtotal: data.subtotal })
+                } else {
+                    // A changed composition/quantity becomes a fresh unchecked line.
+                    nuevos.push(data)
+                }
+            }
+            await tx.pedidoItem.deleteMany({ where: { pedidoId, id: { notIn: conservar } } })
+            if (nuevos.length) await tx.pedidoItem.createMany({ data: nuevos })
+            for (const cambio of cambios) {
+                await tx.pedidoItem.update({ where: { id: cambio.id }, data: { subtotal: cambio.subtotal } })
+            }
+            await tx.pedido.update({
                 where: { id: pedidoId },
                 data: {
-                    total: total,
-                    subtotal: subtotal,
-                    descuento: Number(descuento),
-                    notasCliente: notasCliente,
+                    total, subtotal, descuento: Number(descuento), notasCliente,
                     fechaEstimadaEnvio: fechaEstimadaEnvio ? new Date(fechaEstimadaEnvio) : null,
                     nombreCliente: datosContacto.nombreCliente,
                     apellidoCliente: datosContacto.apellidoCliente,
@@ -118,13 +144,12 @@ export async function PATCH(
                     localidad: datosContacto.localidad,
                     sucursalCorreo: datosContacto.sucursalCorreo,
                     ...(carrier !== undefined ? { carrier } : {}),
-                    // Si encontramos al usuario, asociamos el pedido a su cuenta.
-                    // Si no existe el usuario, el pedido queda como invitado (null).
-                    userId: usuarioVinculado ? usuarioVinculado.id : null
-
-                }
+                    userId: usuarioVinculado ? usuarioVinculado.id : null,
+                },
             })
-        ]);
+            return true
+        })
+        if (!actualizado) return NextResponse.json({ error: "El pedido cambió. Actualizá antes de editar." }, { status: 409 })
 
         return NextResponse.json({ ok: true });
     } catch (error) {

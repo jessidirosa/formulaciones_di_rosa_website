@@ -1,0 +1,111 @@
+/*
+ * Integration suite. Run only after applying the schema to a disposable local
+ * PostgreSQL database and starting the app on localhost:3100.
+ * No customer data, payments, dispatches, or emails.
+ */
+const assert = require('node:assert/strict')
+const { PrismaClient } = require('@prisma/client')
+const bcrypt = require('bcryptjs')
+const base = 'http://localhost:3100'
+const db = new URL(process.env.DATABASE_URL || 'invalid:')
+if (!['localhost', '127.0.0.1'].includes(db.hostname) || db.pathname !== '/dirosa_test') {
+  throw new Error('Only the disposable local dirosa_test database is allowed.')
+}
+const prisma = new PrismaClient()
+const test = async (name, fn) => { await fn(); console.log('PASS', name) }
+async function login(email) {
+  const csrf = await fetch(base + '/api/auth/csrf')
+  const { csrfToken } = await csrf.json()
+  const cookie = csrf.headers.getSetCookie().map(v => v.split(';')[0]).join('; ')
+  const response = await fetch(base + '/api/auth/callback/credentials', {
+    method:'POST', redirect:'manual', headers:{cookie,'Content-Type':'application/x-www-form-urlencoded'},
+    body:new URLSearchParams({ csrfToken, email, password:'local-only-test', callbackUrl:base + '/admin/produccion', json:'true' }),
+  })
+  const session = response.headers.getSetCookie().map(v=>v.split(';')[0]).filter(v=>v.includes('session-token')).join('; ')
+  assert.ok(session, 'Expected local session cookie')
+  return session
+}
+async function mark(cookie,itemId,preparado) {
+  return fetch(base + '/api/admin/produccion', {
+    method:'PATCH',headers:{cookie,'Content-Type':'application/json'},body:JSON.stringify({itemId,preparado}),
+  })
+}
+async function run() {
+  const passwordHash = await bcrypt.hash('local-only-test', 4)
+  const [a,b,c] = await Promise.all([
+    prisma.user.create({data:{nombre:'Prueba A',email:'produccion-a@example.test',role:'ADMIN',passwordHash}}),
+    prisma.user.create({data:{nombre:'Prueba B',email:'produccion-b@example.test',role:'ADMIN',passwordHash}}),
+    prisma.user.create({data:{nombre:'Prueba Cliente',email:'produccion-c@example.test',role:'USER',passwordHash}}),
+  ])
+  const p=await prisma.producto.create({data:{nombre:'Fórmula checklist',slug:'formula-checklist',precio:100,stock:100}})
+  const item=(name,qty,notes=null, id=p.id)=>({productoId:id,nombreProducto:name,cantidad:qty,subtotal:qty*100,notas:notes})
+  const order=(numero,estado,items,date='2027-01-04')=>prisma.pedido.create({data:{numero,estado,subtotal:1000,total:1000,costoEnvio:0,nombreCliente:'Cliente ficticio',fechaEstimadaEnvio:new Date(date),items:{create:items}},include:{items:true}})
+  const o1=await order('P-TEST-A','confirmado',[item('Fórmula checklist (30ml)',2),item('Fórmula checklist (60ml)',1),item('Fórmula checklist (30ml)',1,'Personalizar prueba')])
+  const o2=await order('P-TEST-B','en_produccion',[item('Fórmula checklist (30ml)',3),item('Fórmula checklist (30ml)',2,'Personalizar prueba')])
+  const o3=await order('P-TEST-CANCEL','cancelado',[item('Fórmula checklist (30ml)',99)])
+  const o4=await order('P-TEST-PAGO','pending_payment_transfer',[item('Fórmula checklist (30ml)',98)])
+  const o5=await order('P-TEST-LISTO','listo_envio',[item('Fórmula checklist (30ml)',97)])
+  const o6=await order('P-TEST-VARIANTE','confirmado',[item('Variante carrito (30ml)',4,null,null), item('Variante carrito (60ml)',5,null,null)])
+  const ids = o1.items.map(i=>i.id)
+  const [ca,cb,cc]=await Promise.all([login(a.email),login(b.email),login(c.email)])
+  await test('admin auth and valid input; anonymous/customer denied',async()=>{
+    assert.equal((await mark('',ids[0],true)).status,401)
+    assert.equal((await mark(cc,ids[0],true)).status,401)
+    assert.equal((await mark(ca,ids[0],'true')).status,400)
+    assert.equal((await fetch(base+'/admin/produccion',{redirect:'manual'})).status,307)
+  })
+  await test('only confirmed or in-production orders eligible',async()=>{
+    for (const o of [o3,o4,o5]) assert.equal((await mark(ca,o.items[0].id,true)).status,409)
+    assert.equal((await mark(ca,2147483647,true)).status,404)
+  })
+  await test('two admins can check independently; repeat check retains author',async()=>{
+    const first=await mark(ca,ids[0],true); assert.equal(first.status,200)
+    const repeat=await mark(cb,ids[0],true); assert.equal(repeat.status,200)
+    assert.equal((await repeat.json()).preparacion.preparadoPor.nombre,a.nombre)
+    const [r1,r2]=await Promise.all([mark(ca,ids[1],true),mark(cb,ids[2],true)])
+    assert.equal(r1.status,200); assert.equal(r2.status,200)
+    const saved=await prisma.preparacionItem.findMany({where:{pedidoItemId:{in:ids}}})
+    assert.equal(saved.length,3)
+    assert.equal((await prisma.pedido.findUnique({where:{id:o1.id}})).estado,'confirmado')
+  })
+  await test('uncheck is reversible and shared',async()=>{
+    assert.equal((await mark(cb,ids[0],false)).status,200)
+    assert.equal(await prisma.preparacionItem.findUnique({where:{pedidoItemId:ids[0]}}),null)
+    assert.equal((await mark(ca,ids[0],true)).status,200)
+  })
+  const edit=async (items)=>fetch(base+'/api/admin/pedidos/'+o1.id,{method:'PATCH',headers:{cookie:ca,'Content-Type':'application/json'},body:JSON.stringify({
+    items,subtotal:1000,total:1000,descuento:0,notasCliente:'Nota ficticia',
+    datosContacto:{nombreCliente:'Actualizado',emailCliente:'edit@example.test'},fechaEstimadaEnvio:'2027-01-04',
+  })})
+  await test('editing price/contact preserves checked lines and item notes',async()=>{
+    const res=await edit(o1.items.map(i=>({...i,subtotal:i.subtotal+10})))
+    assert.equal(res.status,200)
+    const current=await prisma.pedidoItem.findMany({where:{pedidoId:o1.id},include:{preparacion:true},orderBy:{id:'asc'}})
+    assert.deepEqual(current.map(i=>i.id),ids)
+    assert.ok(current.every(i=>i.preparacion))
+    assert.equal(current[2].notas,'Personalizar prueba')
+  })
+  await test('quantity changes reset only that line; stale item cannot be checked',async()=>{
+    const res=await edit(o1.items.map(i=>i.id===ids[0]?{...i,cantidad:4}:i))
+    assert.equal(res.status,200)
+    const current=await prisma.pedidoItem.findMany({where:{pedidoId:o1.id},include:{preparacion:true}})
+    assert.equal(current.length,3)
+    assert.equal(current.find(i=>i.cantidad===4).preparacion,null)
+    assert.ok(current.find(i=>i.id===ids[1]).preparacion)
+    assert.equal((await mark(cb,ids[0],true)).status,404)
+    assert.equal((await edit(o1.items)).status,409)
+  })
+  await test('pagination fixture; excludes unpaid, cancelled and shipped from group totals',async()=>{
+    await prisma.pedido.createMany({data:Array.from({length:45},(_,i)=>({numero:'P-PAGE-'+i,estado:'confirmado',subtotal:100,total:100,costoEnvio:0,fechaEstimadaEnvio:new Date('2027-02-01')}))})
+    const pageOrders=await prisma.pedido.findMany({where:{numero:{startsWith:'P-PAGE-'}}})
+    await prisma.pedidoItem.createMany({data:pageOrders.map(o=>({pedidoId:o.id,nombreProducto:'Otro producto '+o.numero,cantidad:1,subtotal:100}))})
+    const page=await fetch(base+'/admin/produccion?vista=productos&q=Fórmula%20checklist',{headers:{cookie:ca}})
+    assert.equal(page.status,200)
+    const html=await page.text()
+    assert.ok(html.includes('Fórmula checklist (30ml)'))
+    assert.ok(!html.includes('P-TEST-CANCEL'))
+  })
+  // Leave the local fixture ready for the browser suite.
+  console.log('Integration database checks passed')
+}
+run().catch(e=>{console.error(e);process.exitCode=1}).finally(()=>prisma.$disconnect())

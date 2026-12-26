@@ -247,6 +247,9 @@ export default async function PedidosPage({ searchParams }: PedidosPageProps) {
                             <h1 className="text-3xl font-bold text-gray-800 tracking-tight">Panel de Pedidos</h1>
                             {/* ✅ BOTÓN DE CREAR PEDIDO MANUAL */}
                             <CrearPedidoModal />
+                            <Button variant="outline" size="sm" asChild>
+                                <Link href="/admin/produccion" prefetch={false}><Factory className="w-4 h-4 mr-1" /> Producción</Link>
+                            </Button>
                         </div>
                         <p className="text-gray-500 text-sm">Gestioná las órdenes y el flujo del laboratorio</p>
                     </div>
