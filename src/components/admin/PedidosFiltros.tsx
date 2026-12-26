@@ -24,6 +24,7 @@ export default function PedidosFiltros({ currentEstado }: { currentEstado: strin
 
     const handleFilter = (estadoId: string) => {
         const params = new URLSearchParams(searchParams.toString())
+        params.delete('pagina')
 
         if (estadoId === 'activos') {
             // Al limpiar el parámetro, el servidor entrará por el default (params.estado ?? "activos")

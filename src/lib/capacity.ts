@@ -14,23 +14,13 @@ const ESTADOS_CAPACIDAD = [
   "transfer_proof_sent"
 ]
 
-/**
- * Lógica central: Calcula el jueves de despacho según carga de trabajo y saltos manuales
- */
-export async function calcularFechaEstimada(): Promise<Date> {
-  const config = await prisma.config.findUnique({ where: { id: 1 } });
-  let semanasAAgregar = config?.semanasDesplazadas || 0;
-
-  let fechaEncontrada = false;
-  let fechaFinal = new Date();
-
-  while (!fechaEncontrada) {
-    // 1. Apuntamos al jueves de la semana base + semanas de salto
+/** Busca el mismo jueves y devuelve también el conteo ya consultado. */
+async function encontrarFechaDisponible(semanasAAgregar: number) {
+  while (true) {
     const hoy = new Date();
     const lunesBase = addDays(startOfWeek(hoy, { weekStartsOn: 1 }), 7);
     const juevesIntento = addDays(addWeeks(lunesBase, semanasAAgregar), 3);
 
-    // 2. Contamos cuántos hay para ese jueves específico
     const ocupados = await prisma.pedido.count({
       where: {
         estado: { in: ESTADOS_CAPACIDAD },
@@ -41,16 +31,20 @@ export async function calcularFechaEstimada(): Promise<Date> {
       }
     });
 
-    // 3. Si hay lugar, esa es la fecha. Si está lleno, probamos la semana siguiente.
     if (ocupados < CAPACIDAD_SEMANAL) {
-      fechaFinal = juevesIntento;
-      fechaEncontrada = true;
-    } else {
-      semanasAAgregar++;
+      return { fecha: juevesIntento, ocupados };
     }
+    semanasAAgregar++;
   }
+}
 
-  return fechaFinal;
+/**
+ * Lógica central: Calcula el jueves de despacho según carga de trabajo y saltos manuales
+ */
+export async function calcularFechaEstimada(): Promise<Date> {
+  const config = await prisma.config.findUnique({ where: { id: 1 } });
+  const { fecha } = await encontrarFechaDisponible(config?.semanasDesplazadas || 0);
+  return fecha;
 }
 /**
  * Exportación para el Panel de Admin
@@ -61,21 +55,9 @@ export async function obtenerResumenCapacidad() {
     const config = await prisma.config.findUnique({ where: { id: 1 } });
     const semanasSaltadas = config?.semanasDesplazadas || 0;
 
-    // 2. Calculamos cuál es la fecha del PRÓXIMO despacho disponible
-    // Esta función ya considera la carga de trabajo y los saltos manuales
-    const proximaFecha = await calcularFechaEstimada();
-
-    // 3. NUEVA LÓGICA: Contamos cuántos pedidos ya tienen asignada ESA fecha exacta
-    const pedidosEnEsaFecha = await prisma.pedido.count({
-      where: {
-        estado: { in: ESTADOS_CAPACIDAD },
-        fechaEstimadaEnvio: {
-          // Buscamos pedidos que coincidan con el día (sin importar la hora)
-          gte: new Date(proximaFecha.setHours(0, 0, 0, 0)),
-          lte: new Date(proximaFecha.setHours(23, 59, 59, 999))
-        }
-      },
-    })
+    // La búsqueda de fecha ya cuenta los pedidos de cada jueves. Reutilizamos ese conteo
+    // en el panel en lugar de volver a consultar configuración y cantidad para el mismo día.
+    const { fecha: proximaFecha, ocupados: pedidosEnEsaFecha } = await encontrarFechaDisponible(semanasSaltadas);
 
     const capacidadDisponible = Math.max(0, CAPACIDAD_SEMANAL - pedidosEnEsaFecha)
 

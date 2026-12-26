@@ -1,7 +1,8 @@
 'use client'
 
 import Link from 'next/link'
-import { useState } from 'react'
+import { memo, useState } from 'react'
+import type { ProductoCatalogo } from '@/lib/catalog-search'
 import { Card, CardContent, CardFooter, CardHeader } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/ui/badge'
@@ -10,38 +11,19 @@ import { ShoppingCart, Eye, Sparkles, Loader2, CreditCard, ShoppingBag } from 'l
 import { useRouter } from 'next/navigation'
 
 
-interface Presentacion {
-  id: number
-  nombre: string
-  precio: number
-  stock: number
-}
-
-interface Categoria {
-  id: number
-  nombre: string
-  slug: string
-}
-
-interface Producto {
-  id: string
-  nombre: string
-  slug: string
-  descripcionCorta: string
-  categoria: string
-  precio: number
-  imagen: string
-  destacado: boolean
-  stock: number
-  presentaciones?: Presentacion[]
-  categorias?: { categoria: Categoria }[] // Relación con categorías de la DB
-}
-
 interface ProductCardProps {
-  producto: Producto
+  producto: ProductoCatalogo
+  imagenPrioritaria?: boolean
 }
 
-export default function ProductCard({ producto }: ProductCardProps) {
+const priceFormatter = new Intl.NumberFormat('es-AR', {
+  style: 'currency',
+  currency: 'ARS',
+  minimumFractionDigits: 0,
+})
+const formatPrice = (price: number) => priceFormatter.format(price)
+
+function ProductCard({ producto, imagenPrioritaria = false }: ProductCardProps) {
   const { addItem } = useCart()
   const router = useRouter()
   const [isLoading, setIsLoading] = useState(false)
@@ -56,14 +38,6 @@ export default function ProductCard({ producto }: ProductCardProps) {
     : (producto.stock || 0)
 
   const precioTransferencia = precioBase * 0.9
-
-  const formatPrice = (price: number) => {
-    return new Intl.NumberFormat('es-AR', {
-      style: 'currency',
-      currency: 'ARS',
-      minimumFractionDigits: 0
-    }).format(price)
-  }
 
   const handleAddToCart = async (e: React.MouseEvent) => {
     e.preventDefault()
@@ -92,8 +66,10 @@ export default function ProductCard({ producto }: ProductCardProps) {
 
   return (
     <Card className="group overflow-hidden hover:shadow-xl transition-all duration-500 border-none bg-white rounded-2xl shadow-sm flex flex-col h-full max-w-sm mx-auto w-full text-left">
-      <Link href={`/tienda/${producto.slug}`} className="relative block aspect-square overflow-hidden bg-[#F9F9F7]">
+      <Link prefetch={false} href={`/tienda/${producto.slug}`} className="relative block aspect-square overflow-hidden bg-[#F9F9F7]">
         <img
+          loading={imagenPrioritaria ? "eager" : "lazy"}
+          decoding="async"
           src={producto.imagen || '/images/placeholder-producto.jpg'}
           alt={producto.nombre}
           className="w-full h-full object-cover group-hover:scale-110 transition-transform duration-700 ease-in-out"
@@ -142,7 +118,7 @@ export default function ProductCard({ producto }: ProductCardProps) {
             )}
           </div>
 
-          <Link href={`/tienda/${producto.slug}`}>
+          <Link prefetch={false} href={`/tienda/${producto.slug}`}>
             {/* ✅ NOMBRE COMPLETO */}
             <h3 className="font-bold text-[#3A4031] text-base leading-tight group-hover:text-[#4A5D45] transition-colors uppercase tracking-tight">
               {producto.nombre}
@@ -213,7 +189,7 @@ export default function ProductCard({ producto }: ProductCardProps) {
               </span>
             )}
           </button>
-          <Link href={`/tienda/${producto.slug}`} className="flex-1">
+          <Link prefetch={false} href={`/tienda/${producto.slug}`} className="flex-1">
             <Button variant="outline" className="h-10 w-full p-0 rounded-xl border-[#D6D6C2] text-[#4A5D45]">
               <Eye className="h-4 w-4" />
             </Button>
@@ -223,3 +199,4 @@ export default function ProductCard({ producto }: ProductCardProps) {
     </Card>
   )
 }
+export default memo(ProductCard)

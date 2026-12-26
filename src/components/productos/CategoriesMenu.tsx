@@ -2,19 +2,20 @@
 
 import { useRef, useState, useEffect } from "react"
 import Link from "next/link"
-import { useSearchParams } from "next/navigation"
 import { useUser } from "@/contexts/UserContext" // ✅ Importamos el contexto
 import { Badge } from "@/components/ui/badge"
 import { FlaskConical, ChevronLeft, ChevronRight, Star } from "lucide-react"
 
 export default function CategoriesMenu({
     categorias,
+    categoriaActual = 'todos',
+    onCategoria,
 }: {
     categorias: { nombre: string; slug: string }[]
+    categoriaActual?: string
+    onCategoria: (slug?: string) => void
 }) {
     const { user } = useUser() // ✅ Obtenemos el usuario
-    const searchParams = useSearchParams()
-    const categoriaActual = searchParams.get('categoria') || 'todos'
     const scrollRef = useRef<HTMLDivElement>(null)
     const [showLeftArrow, setShowLeftArrow] = useState(false)
     const [showRightArrow, setShowRightArrow] = useState(true)
@@ -75,7 +76,7 @@ export default function CategoriesMenu({
                     ref={scrollRef}
                     className="flex items-center gap-2 overflow-x-auto pb-2 scroll-smooth [scrollbar-width:none] [-ms-overflow-style:none] [&::-webkit-scrollbar]:hidden w-full"
                 >
-                    <Link href="/tienda" className="flex-shrink-0">
+                    <Link href="/tienda" prefetch={false} onNavigate={e => { e.preventDefault(); onCategoria() }} className="flex-shrink-0">
                         <Badge
                             variant="outline"
                             className={`px-5 py-2 cursor-pointer rounded-full transition-all duration-300 border font-bold uppercase text-[9px] tracking-widest
@@ -93,7 +94,7 @@ export default function CategoriesMenu({
 
                         if (esPro && isProfesional) {
                             return (
-                                <Link key={cat.slug} href={`/tienda?categoria=${cat.slug}`} className="flex-shrink-0">
+                                <Link key={cat.slug} href={`/tienda?categoria=${cat.slug}`} prefetch={false} onNavigate={e => { e.preventDefault(); onCategoria(cat.slug) }} className="flex-shrink-0">
                                     <Badge
                                         variant="outline"
                                         className={`px-5 py-2 cursor-pointer rounded-full transition-all duration-300 border font-bold uppercase text-[9px] tracking-widest flex items-center gap-2
@@ -110,7 +111,7 @@ export default function CategoriesMenu({
                         }
 
                         return (
-                            <Link key={cat.slug} href={`/tienda?categoria=${cat.slug}`} className="flex-shrink-0">
+                            <Link key={cat.slug} href={`/tienda?categoria=${cat.slug}`} prefetch={false} onNavigate={e => { e.preventDefault(); onCategoria(cat.slug) }} className="flex-shrink-0">
                                 <Badge
                                     variant="outline"
                                     className={`px-5 py-2 cursor-pointer rounded-full transition-all duration-300 border font-bold uppercase text-[9px] tracking-widest
