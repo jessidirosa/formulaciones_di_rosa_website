@@ -157,6 +157,12 @@ try{
  assert.equal(await page.getByLabel('Responsable de P-DEMO-002').inputValue(),'2');
  await page.getByRole('button',{name:'Reiniciar prueba'}).click();
  assert.equal(await page.getByLabel('Responsable de P-DEMO-002').inputValue(),'');
+ const packedDownload=page.waitForEvent('download');
+ await page.getByRole('button',{name:'Imprimir pedidos',exact:true}).click();
+ const packedPdf=await packedDownload; await packedPdf.saveAs('/tmp/dirosa-compact-demo.pdf');
+ const {PDFDocument}=createRequire(import.meta.url)('pdf-lib');
+ assert.equal((await PDFDocument.load(require('fs').readFileSync('/tmp/dirosa-compact-demo.pdf'))).getPageCount(),1,'The four sample orders fit on one sheet');
+ console.log('PASS demo batch PDF fits four orders on one A4 page');
  assert.deepEqual(calls,[]);
  console.log('PASS interactive demo: simulated users, assignment, checklist, audit, local persistence and reset; no production API calls');
 

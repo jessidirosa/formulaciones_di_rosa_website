@@ -24,7 +24,7 @@ export async function generarPDFProduccion(pedidos: PedidoImpresion[], fuentes: 
     const bold = await pdf.embedFont(fuentes[1], { subset: true })
     const charset = new Map([[regular, new Set(regular.getCharacterSet())], [bold, new Set(bold.getCharacterSet())]])
     const ink = rgb(.15,.18,.14), gray = rgb(.35,.37,.34), green = rgb(.25,.34,.23), pale = rgb(.93,.94,.92)
-    const [W,H] = PageSizes.A4, M = 38, width = W - 2*M, bottom = H-42
+    const [W,H] = PageSizes.A4, M = 34, width = W - 2*M, top = M+28, bottom = H-40
     let page!: PDFPage; let y = 0
     const safe = (s: string, f: PDFFont) => [...s.normalize("NFC")].map(c => charset.get(f)!.has(c.codePointAt(0)!) ? c : c === "\t" ? " " : `[U+${c.codePointAt(0)!.toString(16).toUpperCase()}]`).join("")
     function wrap(raw: string, f: PDFFont, size: number, max: number) {
@@ -50,56 +50,116 @@ export async function generarPDFProduccion(pedidos: PedidoImpresion[], fuentes: 
         page.drawText(safe(s, font), { x, y: H-top-size, size, font, color })
     }
     function rule(top: number) { page.drawLine({ start: { x: M, y: H-top }, end: { x: W-M, y: H-top }, thickness: .65, color: rgb(.8,.82,.79) }) }
-    function nueva(p: PedidoImpresion, continuacion = false) {
-        page = pdf.addPage(PageSizes.A4); y = M
-        text("DI ROSA FORMULACIONES  /  PRODUCCIÓN", M, y, 10, bold, green); y += 21
-        for (const line of wrap(p.numero, bold, 22, width)) { text(line, M, y, 22, bold); y += 28 }
-        if (continuacion) { text("Continuación del pedido", M, y, 11, regular, gray); y += 20 }
-        rule(y); y += 13
+    type Unit = { height: number; draw: (at: number) => void }
+    type Block = { kind: "meta" | "product" | "note"; units: Unit[] }
+    const heightOf = (units: Unit[]) => units.reduce((total, unit) => total + unit.height, 0)
+    const tableHeight = 20, notesHeight = 18, separation = 14, productX = M+96
+    function nueva() {
+        page = pdf.addPage(PageSizes.A4)
+        text("DI ROSA FORMULACIONES  /  PRODUCCIÓN", M, M, 10, bold, green)
+        rule(M+17); y = top
     }
-    const ensure = (p: PedidoImpresion, height: number) => { if (y + height > bottom) nueva(p, true) }
-    function paragraph(p: PedidoImpresion, value: string, f = regular, size = 10, color = ink, indent = 0) {
-        for (const line of wrap(value, f, size, width-indent)) { ensure(p, size+5); text(line, M+indent, y, size, f, color); y += size+5 }
+    function par(value: string, font = regular, size = 10, color = ink): Unit[] {
+        return wrap(value, font, size, width).map(line => ({
+            height: size+4, draw: at => text(line, M, at, size, font, color),
+        }))
     }
-    function section(p: PedidoImpresion, label: string) {
-        ensure(p, 42); y += 8; text(label, M, y, 11, bold, green); y += 19
+    function paired(left: string, right: string, leftFont = regular, rightFont = regular, leftSize = 10, rightSize = 10): Unit[] {
+        const col = (width-14)/2
+        const a = wrap(left,leftFont,leftSize,col), b = wrap(right,rightFont,rightSize,col)
+        return Array.from({length:Math.max(a.length,b.length)},(_,i)=>({
+            height: Math.max(leftSize,rightSize)+4,
+            draw: at => {
+                if(a[i]!==undefined) text(a[i],M,at,leftSize,leftFont)
+                if(b[i]!==undefined) text(b[i],M+col+14,at,rightSize,rightFont)
+            },
+        }))
     }
-    function encabezadoTabla(p: PedidoImpresion) {
-        ensure(p, 52)
-        page.drawRectangle({x:M,y:H-y-24,width,height:24,color:pale})
-        text("LISTO", M+6,y+6,9,bold); text("CANT.",M+70,y+6,9,bold); text("PRODUCTO / PRESENTACIÓN",M+130,y+6,9,bold); y+=26
+    function tableHeader() {
+        page.drawRectangle({x:M,y:H-y-18,width,height:18,color:pale})
+        text("LISTO", M+5,y+4,8,bold); text("CANT.",M+41,y+4,8,bold); text("PRODUCTO / PRESENTACIÓN",productX,y+4,8,bold); y+=tableHeight
     }
+    function notesHeader() {
+        text("Notas internas pendientes",M,y+2,10,bold,green); y+=notesHeight
+    }
+    function product(i: PedidoImpresion["items"][number]): Unit[] {
+        const lines = [...wrap(i.nombreProducto,bold,10.5,width-102).map(t=>({t,f:bold,size:10.5})),
+            ...(i.notas?wrap("Nota: "+i.notas,regular,9.5,width-102).map(t=>({t,f:regular,size:9.5})):[])]
+        return lines.map((line,index)=>({
+            height: 14+(index===0?3:0)+(index===lines.length-1?3:0),
+            draw: at=>{
+                const inset=index===0?3:0
+                if(index===0){
+                    const boxY=H-at-15
+                    page.drawRectangle({x:M+9,y:boxY,width:12,height:12,borderColor:ink,borderWidth:.9})
+                    if(i.preparado){
+                        page.drawLine({start:{x:M+11,y:boxY+6},end:{x:M+14,y:boxY+2.5},color:green,thickness:1.6})
+                        page.drawLine({start:{x:M+14,y:boxY+2.5},end:{x:M+19,y:boxY+10},color:green,thickness:1.6})
+                    }
+                    text(String(i.cantidad),M+44,at+inset,10.5,bold)
+                }
+                text(line.t,productX,at+inset,line.size,line.f)
+                if(index===lines.length-1) rule(at+inset+16)
+            },
+        }))
+    }
+    function render(units: Unit[]) {
+        for(const unit of units){unit.draw(y);y+=unit.height}
+    }
+
+    nueva()
     for (const p of pedidos) {
-        nueva(p)
         const fecha = p.fechaEstimadaEnvio && !Number.isNaN(Date.parse(p.fechaEstimadaEnvio)) ? new Intl.DateTimeFormat("es-AR", { dateStyle: "short", timeZone: "UTC" }).format(new Date(p.fechaEstimadaEnvio)) : "Sin fecha"
-        paragraph(p, `ENTREGA ESTIMADA: ${fecha}`, bold, 13, green); y+=4
-        paragraph(p, "Cliente: " + ([p.nombreCliente,p.apellidoCliente].filter(Boolean).join(" ") || "Sin nombre"))
-        paragraph(p, "Teléfono: " + (p.telefonoCliente || "Sin teléfono"))
-        paragraph(p, "Tipo de entrega: " + entrega(p))
-        paragraph(p, "Responsable: " + (p.responsable || "Sin asignar"))
-        paragraph(p, "Etiquetas: " + (p.etiquetasProduccion.map(e=>e.texto).join("  ·  ") || "Sin etiquetas"), bold, 10); y+=6
-        if (p.notasCliente) { paragraph(p, "Nota del pedido: " + p.notasCliente, regular, 10, gray); y+=5 }
-        section(p, "Checklist de productos")
-        encabezadoTabla(p)
-        for (const i of p.items) {
-            const lines = [...wrap(i.nombreProducto, bold, 11, width-140).map(t=>({t,f:bold,size:11})), ...i.notas ? wrap("Nota: "+i.notas,regular,10,width-140).map(t=>({t,f:regular,size:10})) : []]
-            if (y+Math.min(33+lines.length*16, 74)>bottom) { nueva(p,true); encabezadoTabla(p) }
-            const boxY = H-y-19
-            page.drawRectangle({x:M+11,y:boxY,width:14,height:14,borderColor:ink,borderWidth:1})
-            if (i.preparado) {
-                page.drawLine({start:{x:M+14,y:boxY+7},end:{x:M+17,y:boxY+3},color:green,thickness:2})
-                page.drawLine({start:{x:M+17,y:boxY+3},end:{x:M+23,y:boxY+12},color:green,thickness:2})
-            }
-            text(String(i.cantidad),M+72,y+5,12,bold); y+=5
-            for (const line of lines) {
-                if(y+18>bottom){nueva(p,true);encabezadoTabla(p);text("Continúa producto", M+130,y,9,regular,gray);y+=15}
-                text(line.t,M+130,y,line.size,line.f); y+=16
-            }
-            y+=7; rule(y); y+=5
+        const blocks: Block[] = [
+            {kind:"meta",units:paired(p.numero,"ENTREGA ESTIMADA: "+fecha,bold,bold,14,10)},
+            {kind:"meta",units:paired("Cliente: "+([p.nombreCliente,p.apellidoCliente].filter(Boolean).join(" ")||"Sin nombre"),"Teléfono: "+(p.telefonoCliente||"Sin teléfono"))},
+            {kind:"meta",units:paired("Tipo de entrega: "+entrega(p),"Responsable: "+(p.responsable||"Sin asignar"))},
+            {kind:"meta",units:par("Etiquetas: "+(p.etiquetasProduccion.map(e=>e.texto).join("  ·  ")||"Sin etiquetas"),bold)},
+            ...(p.notasCliente?[{kind:"meta" as const,units:par("Nota del pedido: "+p.notasCliente,regular,9.5,gray)}]:[]),
+            ...p.items.map(i=>({kind:"product" as const,units:product(i)})),
+            ...p.notasInternas.map(n=>({kind:"note" as const,units:par(etiquetaNota(n.tipo)+": "+n.texto)})),
+        ]
+        const fullHeight=blocks.reduce((total,b)=>total+heightOf(b.units),0)+(p.items.length?tableHeight:0)+(p.notasInternas.length?notesHeight:0)
+        const remaining=bottom-y-(y>top?separation:0)
+        // Keep ordinary orders together; a genuinely multi-page order may
+        // use the remainder of the previous sheet when its start fits.
+        const firstProduct=blocks.findIndex(b=>b.kind==="product")
+        const openingHeight=firstProduct<0?fullHeight:blocks.slice(0,firstProduct).reduce((total,b)=>total+heightOf(b.units),0)+tableHeight+Math.min(40,heightOf(blocks[firstProduct].units))
+        if(y>top && fullHeight>remaining && (fullHeight<=bottom-top || remaining<Math.min(openingHeight,200))) nueva()
+        if(y>top) {
+            // Strong order separator (distinct from thin product row rules).
+            page.drawLine({start:{x:M,y:H-y-5},end:{x:W-M,y:H-y-5},thickness:1.1,color:green,dashArray:[4,3]})
+            y+=separation
         }
-        if(p.notasInternas.length) {
-            section(p, "Notas internas pendientes")
-            for(const n of p.notasInternas){ paragraph(p, etiquetaNota(n.tipo)+": "+n.texto); y+=4 }
+        const continuation=par(p.numero+"  /  Continuación del pedido",bold,12,green)
+        const continuationHeight=heightOf(continuation)+5
+        let section: Block["kind"] | null=null
+        function nextPage(){
+            nueva();render(continuation);y+=5;section=null
+        }
+        const sectionHeight=(kind: Block["kind"])=>kind==="product"?tableHeight:kind==="note"?notesHeight:0
+        function startSection(kind: Block["kind"]){
+            if(section===kind)return
+            if(kind==="product")tableHeader()
+            if(kind==="note")notesHeader()
+            section=kind
+        }
+        for(const block of blocks){
+            const {kind,units}=block
+            const total=heightOf(units)
+            const heading=section!==kind?sectionHeight(kind):0
+            // Keep short rows and notes whole. A very long description can
+            // flow over the page break rather than leaving a large blank area.
+            if(y+heading+total>bottom && total<=110 && total+sectionHeight(kind)<=bottom-top-continuationHeight) nextPage()
+            let index=0
+            while(index<units.length){
+                const marker=index>0&&kind==="product"&&section===null?14:0
+                const required=(section!==kind?sectionHeight(kind):0)+marker+units[index].height
+                if(y+required>bottom){nextPage();continue}
+                startSection(kind)
+                if(marker){text("Continúa producto",productX,y,9,regular,gray);y+=14}
+                units[index].draw(y);y+=units[index].height;index++
+            }
         }
     }
     const pages = pdf.getPages()
