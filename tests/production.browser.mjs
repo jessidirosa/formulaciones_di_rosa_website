@@ -68,5 +68,37 @@ try{
  await page.getByRole('dialog').getByText('Gestionar Pedido #P-TEST-A',{exact:true}).waitFor();
  await page.keyboard.press('Escape');
  console.log('PASS existing admin list and edit dialog');
+ await page.goto(base+'/admin/produccion?responsable=yo');
+ await page.getByRole('heading',{name:'P-TEST-A',exact:true}).waitFor();
+ assert.equal(await page.getByTestId('pedido-checklist').count(),1);
+ const assigned=page.getByTestId('pedido-checklist').first();
+ await assigned.getByRole('button',{name:'Ver historial'}).click();
+ await assigned.getByText(/Reasignado/).first().waitFor();
+ await page.goto(base+'/admin/produccion?vista=productos&responsable=yo&q=Fórmula');
+ await page.getByLabel('4 unidades pendientes').waitFor();
+ console.log('PASS my orders, grouped quantities by responsible and lazy history');
+ await page.goto(base+'/prueba-laboratorio');
+ await page.getByText('Entorno de prueba · 100% datos ficticios.',{exact:true}).waitFor();
+ const calls=[]; page.on('request',r=>{if(r.url().includes('/api/admin/produccion'))calls.push(r.url())});
+ const demo=page.getByTestId('pedido-checklist').filter({has:page.getByRole('heading',{name:'P-DEMO-002',exact:true})});
+ await demo.getByLabel('Responsable de P-DEMO-002').selectOption('2');
+ await page.getByLabel('Simular usuario').selectOption('2');
+ await page.getByRole('button',{name:'Mis pedidos',exact:true}).click();
+ assert.equal(await page.getByTestId('pedido-checklist').count(),2);
+ await demo.getByRole('checkbox',{name:'Preparado: Loción anticaída (100 ml), 3 unidades'}).check();
+ await demo.getByRole('button',{name:'Ver historial'}).click();
+ await demo.getByText('Preparado — Loción anticaída (100 ml) ×3',{exact:true}).waitFor();
+ await demo.getByText(/Socio A ·/).first().waitFor();
+ await page.getByRole('button',{name:'Por producto',exact:true}).click();
+ await page.getByRole('button',{name:'Todos',exact:true}).click();
+ await page.getByLabel('3 unidades pendientes').first().waitFor();
+ await page.reload();
+ await page.getByRole('heading',{name:'P-DEMO-002',exact:true}).waitFor();
+ assert.equal(await page.getByLabel('Responsable de P-DEMO-002').inputValue(),'2');
+ await page.getByRole('button',{name:'Reiniciar prueba'}).click();
+ assert.equal(await page.getByLabel('Responsable de P-DEMO-002').inputValue(),'');
+ assert.deepEqual(calls,[]);
+ console.log('PASS interactive demo: simulated users, assignment, checklist, audit, local persistence and reset; no production API calls');
+
  assert.deepEqual(errors,[]);
 } finally {await browser.close()}

@@ -2,7 +2,7 @@ import { NextResponse } from "next/server"
 import { getServerSession } from "next-auth"
 import { authOptions } from "@/lib/auth"
 import prisma from "@/lib/prisma"
-import { ESTADOS_PRODUCCION, enteroPositivo } from "@/lib/produccion"
+import { ESTADOS_PRODUCCION, enteroPositivo, registrarActividad } from "@/lib/produccion"
 
 export async function PATCH(req: Request) {
     const session = await getServerSession(authOptions)
@@ -28,11 +28,13 @@ export async function PATCH(req: Request) {
             if (!ESTADOS_PRODUCCION.some(e => e === pedido.estado)) {
                 return { status: 409 as const, error: "El pedido ya no está pendiente de elaboración." }
             }
-            const [item] = await tx.$queryRaw<{ id: number }[]>`
-                SELECT "id" FROM "PedidoItem" WHERE "id" = ${itemId} AND "pedidoId" = ${pedido.id}
+            const [item] = await tx.$queryRaw<{ id: number; nombreProducto: string; cantidad: number }[]>`
+                SELECT "id", "nombreProducto", "cantidad" FROM "PedidoItem" WHERE "id" = ${itemId} AND "pedidoId" = ${pedido.id}
                     AND "cantidad" > 0 FOR UPDATE
             `
             if (!item) return { status: 409 as const, error: "El producto cambió. Actualizá la lista." }
+            const anterior = await tx.preparacionItem.findUnique({ where: { pedidoItemId: itemId }, select: { pedidoItemId: true } })
+            const detalle = `${item.nombreProducto} ×${item.cantidad}`
             if (body.preparado) {
                 // Repeated checks are idempotent: do not overwrite original author/time.
                 const preparacion = await tx.preparacionItem.upsert({
@@ -41,9 +43,11 @@ export async function PATCH(req: Request) {
                     update: {},
                     select: { preparadoEn: true, preparadoPor: { select: { nombre: true, apellido: true } } },
                 })
+                if (!anterior) await registrarActividad(tx, pedido.id, actor, "Preparado", detalle)
                 return { status: 200 as const, preparado: true, preparacion }
             }
             await tx.preparacionItem.deleteMany({ where: { pedidoItemId: itemId } })
+            if (anterior) await registrarActividad(tx, pedido.id, actor, "Desmarcado", detalle)
             return { status: 200 as const, preparado: false, preparacion: null }
         })
         return NextResponse.json(result, { status: result.status })

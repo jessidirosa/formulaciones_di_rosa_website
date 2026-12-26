@@ -21,6 +21,25 @@ export type ItemChecklist = {
     notas: string | null
     preparacion: { preparadoEn: string; preparadoPor: { nombre: string | null; apellido: string | null } | null } | null
 }
+export type Responsable = { id: number; nombre: string }
+export type Actividad = { id: number; actorNombre: string; accion: string; detalle: string; creadoEn: string }
+
+export function nombreEquipo(u: { id: number; nombre: string | null; apellido: string | null }) {
+    return [u.nombre, u.apellido].filter(Boolean).join(" ") || `Usuario #${u.id}`
+}
+export function equipoWhere(): Prisma.UserWhereInput {
+    return { OR: [{ role: "ADMIN" }, ...(process.env.ADMIN_EMAIL ? [{ email: process.env.ADMIN_EMAIL }] : [])] }
+}
+export async function listarEquipo(): Promise<Responsable[]> {
+    const usuarios = await prisma.user.findMany({
+        where: equipoWhere(), select: { id: true, nombre: true, apellido: true }, orderBy: [{ nombre: "asc" }, { id: "asc" }],
+    })
+    return usuarios.map(u => ({ id: u.id, nombre: nombreEquipo(u) }))
+}
+export async function registrarActividad(tx: Prisma.TransactionClient, pedidoId: number, actorId: number, accion: string, detalle: string) {
+    const actor = await tx.user.findUniqueOrThrow({ where: { id: actorId }, select: { id: true, nombre: true, apellido: true } })
+    await tx.actividadProduccion.create({ data: { pedidoId, actorId, actorNombre: nombreEquipo(actor), accion, detalle } })
+}
 export type PedidoChecklist = {
     id: number
     numero: string
@@ -28,6 +47,7 @@ export type PedidoChecklist = {
     apellidoCliente: string | null
     fechaEstimadaEnvio: string | null
     notasCliente: string | null
+    responsableId: number | null
     items: ItemChecklist[]
 }
 export type GrupoProduccion = {
@@ -39,7 +59,7 @@ export type GrupoProduccion = {
     pedidos: number
 }
 
-export async function listarPedidosProduccion({ pagina, search, grupo }: { pagina?: string; search?: string; grupo?: string }) {
+export async function listarPedidosProduccion({ pagina, search, grupo, responsable }: { pagina?: string; search?: string; grupo?: string; responsable?: number | "sin" }) {
     const term = search?.trim().slice(0, 120)
     const ref = enteroPositivo(grupo)
     const referencia = ref ? await prisma.pedidoItem.findUnique({
@@ -50,6 +70,8 @@ export async function listarPedidosProduccion({ pagina, search, grupo }: { pagin
         estado: { in: [...ESTADOS_PRODUCCION] },
         items: { some: {} },
     }
+    if (responsable === "sin") where.asignacionProduccion = { is: null }
+    else if (responsable) where.asignacionProduccion = { is: { responsableId: responsable } }
     if (term) where.OR = [
         { numero: { contains: term, mode: "insensitive" } },
         { nombreCliente: { contains: term, mode: "insensitive" } },
@@ -78,7 +100,7 @@ export async function listarPedidosProduccion({ pagina, search, grupo }: { pagin
         take: PEDIDOS_POR_PAGINA,
         select: {
             id: true, numero: true, nombreCliente: true, apellidoCliente: true,
-            fechaEstimadaEnvio: true, notasCliente: true,
+            fechaEstimadaEnvio: true, notasCliente: true, asignacionProduccion: { select: { responsableId: true } },
             items: {
                 orderBy: { id: "asc" },
                 select: {
@@ -88,8 +110,8 @@ export async function listarPedidosProduccion({ pagina, search, grupo }: { pagin
             },
         },
     })
-    const pedidos: PedidoChecklist[] = rows.map(p => ({
-        ...p, fechaEstimadaEnvio: p.fechaEstimadaEnvio?.toISOString() ?? null,
+    const pedidos: PedidoChecklist[] = rows.map(({ asignacionProduccion, ...p }) => ({
+        ...p, responsableId: asignacionProduccion?.responsableId ?? null, fechaEstimadaEnvio: p.fechaEstimadaEnvio?.toISOString() ?? null,
         items: p.items.map(i => ({
             ...i, preparacion: i.preparacion ? { ...i.preparacion, preparadoEn: i.preparacion.preparadoEn.toISOString() } : null,
         })),
@@ -97,20 +119,25 @@ export async function listarPedidosProduccion({ pagina, search, grupo }: { pagin
     return { pedidos, total, pagina: actual, referencia: referencia?.nombreProducto ?? null }
 }
 
-export async function listarGruposProduccion({ pagina, search }: { pagina?: string; search?: string }) {
+export async function listarGruposProduccion({ pagina, search, responsable }: { pagina?: string; search?: string; responsable?: number | "sin" }) {
     const term = search?.trim().slice(0, 120) ?? ""
     // Exact identity and presentation name; personalized lines are never combined.
     // Presentation is already encoded in nombreProducto by checkout (legacy variant IDs can be null).
     // Group and paginate in SQL, not in browser memory. No customer data in this response.
+    const responsableFiltro = responsable === "sin"
+        ? Prisma.sql`AND a."pedidoId" IS NULL`
+        : responsable ? Prisma.sql`AND a."responsableId" = ${responsable}` : Prisma.empty
     const grupos = Prisma.sql`
         SELECT MIN(i."id") AS referencia, i."nombreProducto", i."productoId",
             NULLIF(i."notas", '') AS notas, SUM(i."cantidad") AS cantidad,
             COUNT(DISTINCT i."pedidoId") AS pedidos
         FROM "PedidoItem" i
         JOIN "Pedido" p ON p."id" = i."pedidoId"
+        LEFT JOIN "AsignacionProduccion" a ON a."pedidoId" = p."id"
         LEFT JOIN "PreparacionItem" prep ON prep."pedidoItemId" = i."id"
         WHERE p."estado" IN (${Prisma.join(ESTADOS_PRODUCCION)})
             AND prep."pedidoItemId" IS NULL
+            ${responsableFiltro}
             AND i."cantidad" > 0
             AND strpos(lower(i."nombreProducto"), lower(${term})) > 0
         GROUP BY i."nombreProducto", i."productoId", NULLIF(i."notas", ''),

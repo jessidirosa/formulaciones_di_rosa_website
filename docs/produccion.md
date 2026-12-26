@@ -27,3 +27,11 @@ Usar exclusivamente PostgreSQL desechable, base `dirosa_test`, host localhost/12
 - Opcional, prueba de navegador: `node tests/production.browser.mjs` después del test de integración. Requiere playwright-core y Chromium instalado (CHROME_PATH), o los paquetes opcionales @sparticuz/chromium y playwright-core en el entorno. No interactúa con dominios externos.
 
 Las pruebas no ejecutan pagos, despachos ni envíos reales.
+
+## Segunda entrega: responsables, auditoría y prueba interactiva
+
+- Asignación de un responsable por pedido, con opción de dejarlo sin asignar. Se utiliza el equipo de administradores existente; los clientes no son elegibles.
+- Filtros Todos / Mis pedidos / Sin asignar / por integrante, disponibles también para el agrupado de productos. Si dos personas intentan tomar el mismo pedido desde una vista desactualizada, la segunda recibe un conflicto en vez de sobrescribir la asignación.
+- Historial de asignación, reasignación, desasignación, marcado, desmarcado y reinicio de preparación por edición de una línea. El historial se carga solo al abrirlo, 20 eventos por página; cada evento conserva el nombre del actor de ese momento. No es una auditoría general de ventas/pagos.
+- La segunda migración `20261226190000_asignacion_produccion` agrega dos tablas e índices. Está pendiente, igual que la primera, de validar y aplicar en la base de producción únicamente con aprobación.
+- Ruta /prueba-laboratorio: solo habilitada cuando VERCEL_ENV=preview (o LAB_DEMO_ENABLED=true en una ejecución local no productiva). Usa fixtures y almacenamiento del navegador; no llama a la API de producción, asignación o historial. Reutiliza el componente de checklist/responsable. Permite simular 3 identidades y reiniciar. Es una prueba de interfaz, no una prueba de concurrencia entre dispositivos. Para usar los endpoints reales se necesita una base de datos de pruebas aislada con ambas migraciones.

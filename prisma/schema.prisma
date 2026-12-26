@@ -80,6 +80,7 @@ model User {
 
   pedidos Pedido[]
   preparaciones PreparacionItem[]
+  asignacionesProduccion AsignacionProduccion[]
 }
 
 model Pedido {
@@ -134,6 +135,8 @@ model Pedido {
   updatedAt DateTime @default(now()) @updatedAt
 
   items PedidoItem[]
+  asignacionProduccion AsignacionProduccion?
+  actividadProduccion ActividadProduccion[]
 
   // 🔹 CAMPOS DE CHECKOUT Y ENVÍO
   nombreCliente   String?
@@ -214,4 +217,25 @@ model PasswordResetToken {
 model Config {
   id                Int @id @default(1)
   semanasDesplazadas Int @default(0)
+}
+model AsignacionProduccion {
+  pedidoId Int @id
+  responsableId Int
+  pedido Pedido @relation(fields: [pedidoId], references: [id], onDelete: Cascade)
+  responsable User @relation(fields: [responsableId], references: [id], onDelete: Cascade)
+
+  @@index([responsableId])
+}
+
+model ActividadProduccion {
+  id Int @id @default(autoincrement())
+  pedidoId Int
+  actorId Int
+  actorNombre String
+  accion String
+  detalle String
+  creadoEn DateTime @default(now())
+  pedido Pedido @relation(fields: [pedidoId], references: [id], onDelete: Cascade)
+
+  @@index([pedidoId, id])
 }

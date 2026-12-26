@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import prisma from "@/lib/prisma";
 import { getServerSession } from "next-auth";
 import { authOptions } from "@/lib/auth";
+import { enteroPositivo, registrarActividad } from "@/lib/produccion";
 
 // ✅ NUEVO: Método GET para que el usuario pueda ver sus productos y rehacer el pedido
 export async function GET(
@@ -124,6 +125,18 @@ export async function PATCH(
                 } else {
                     // A changed composition/quantity becomes a fresh unchecked line.
                     nuevos.push(data)
+                }
+            }
+            const retirados = anteriores.filter(i => !conservar.includes(i.id))
+            if (retirados.length) {
+                const preparados = await tx.preparacionItem.findMany({
+                    where: { pedidoItemId: { in: retirados.map(i => i.id) } },
+                    select: { pedidoItemId: true },
+                })
+                const actor = enteroPositivo((session.user as { id?: string }).id)
+                if (actor) for (const prep of preparados) {
+                    const item = byId.get(prep.pedidoItemId)!
+                    await registrarActividad(tx, pedidoId, actor, "Checklist reiniciado por edición", `${item.nombreProducto} ×${item.cantidad}`)
                 }
             }
             await tx.pedidoItem.deleteMany({ where: { pedidoId, id: { notIn: conservar } } })
