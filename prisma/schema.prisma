@@ -79,6 +79,8 @@ model User {
   codigoPostal String?
 
   pedidos Pedido[]
+  preparaciones PreparacionItem[]
+  asignacionesProduccion AsignacionProduccion[]
 }
 
 model Pedido {
@@ -133,6 +135,10 @@ model Pedido {
   updatedAt DateTime @default(now()) @updatedAt
 
   items PedidoItem[]
+  asignacionProduccion AsignacionProduccion?
+  actividadProduccion ActividadProduccion[]
+  notasProduccion NotaProduccion[]
+  etiquetasProduccion EtiquetaProduccion[]
 
   // 🔹 CAMPOS DE CHECKOUT Y ENVÍO
   nombreCliente   String?
@@ -151,6 +157,8 @@ model Pedido {
 
   notasCliente       String?
   fechaEstimadaEnvio DateTime?
+
+  @@index([estado, fechaEstimadaEnvio, createdAt, id])
 }
 
 model PedidoItem {
@@ -164,6 +172,17 @@ model PedidoItem {
 
   pedido   Pedido    @relation(fields: [pedidoId], references: [id])
   producto Producto? @relation(fields: [productoId], references: [id])
+  preparacion PreparacionItem?
+
+  @@index([pedidoId])
+}
+
+model PreparacionItem {
+  pedidoItemId Int @id
+  preparadoEn DateTime @default(now())
+  preparadoPorId Int?
+  item PedidoItem @relation(fields: [pedidoItemId], references: [id], onDelete: Cascade)
+  preparadoPor User? @relation(fields: [preparadoPorId], references: [id], onDelete: SetNull)
 }
 
 model Cupon {
@@ -200,4 +219,51 @@ model PasswordResetToken {
 model Config {
   id                Int @id @default(1)
   semanasDesplazadas Int @default(0)
+}
+model AsignacionProduccion {
+  pedidoId Int @id
+  responsableId Int
+  pedido Pedido @relation(fields: [pedidoId], references: [id], onDelete: Cascade)
+  responsable User @relation(fields: [responsableId], references: [id], onDelete: Cascade)
+
+  @@index([responsableId])
+}
+
+model ActividadProduccion {
+  id Int @id @default(autoincrement())
+  pedidoId Int
+  actorId Int
+  actorNombre String
+  accion String
+  detalle String
+  creadoEn DateTime @default(now())
+  pedido Pedido @relation(fields: [pedidoId], references: [id], onDelete: Cascade)
+
+  @@index([pedidoId, id])
+}
+
+model NotaProduccion {
+  id Int @id @default(autoincrement())
+  pedidoId Int
+  tipo String
+  texto String
+  autorId Int
+  autorNombre String
+  creadaEn DateTime @default(now())
+  resueltaEn DateTime?
+  resueltaPorId Int?
+  resueltaPorNombre String?
+  pedido Pedido @relation(fields: [pedidoId], references: [id], onDelete: Cascade)
+
+  @@index([pedidoId, resueltaEn, id])
+}
+
+model EtiquetaProduccion {
+  pedidoId Int
+  clave String
+  texto String
+  pedido Pedido @relation(fields: [pedidoId], references: [id], onDelete: Cascade)
+
+  @@id([pedidoId, clave])
+  @@index([clave])
 }

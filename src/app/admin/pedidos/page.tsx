@@ -32,6 +32,8 @@ import { obtenerResumenCapacidad, formatearFechaArgentina } from "@/lib/capacity
 import BotonSaltoSemana from "@/components/admin/BotonSaltoSemana"
 import EditarPedidoModal from "@/components/admin/EditarPedidoModal"
 import CrearPedidoModal from "@/components/admin/CrearPedidoModal"
+import EtiquetasPedido from "@/components/admin/produccion/EtiquetasPedido"
+import NotasInternasPedido from "@/components/admin/produccion/NotasInternasPedido"
 
 interface PedidosPageProps {
     searchParams: Promise<{
@@ -202,7 +204,7 @@ export default async function PedidosPage({ searchParams }: PedidosPageProps) {
             emailCliente: true, telefonoCliente: true,
             direccion: true, localidad: true, ciudad: true, provincia: true, codigoPostal: true,
             sucursalNombre: true, sucursalCorreo: true, carrier: true,
-            fechaEstimadaEnvio: true, notasCliente: true, publicToken: true, trackingNumber: true,
+            fechaEstimadaEnvio: true, etiquetasProduccion: { select: { clave: true, texto: true }, orderBy: { clave: "asc" } }, notasCliente: true, _count: { select: { notasProduccion: { where: { resueltaEn: null } } } }, publicToken: true, trackingNumber: true,
             items: { select: { id: true, productoId: true, nombreProducto: true, cantidad: true, subtotal: true, notas: true } },
         },
     })
@@ -247,6 +249,9 @@ export default async function PedidosPage({ searchParams }: PedidosPageProps) {
                             <h1 className="text-3xl font-bold text-gray-800 tracking-tight">Panel de Pedidos</h1>
                             {/* ✅ BOTÓN DE CREAR PEDIDO MANUAL */}
                             <CrearPedidoModal />
+                            <Button variant="outline" size="sm" asChild>
+                                <Link href="/admin/produccion" prefetch={false}><Factory className="w-4 h-4 mr-1" /> Producción</Link>
+                            </Button>
                         </div>
                         <p className="text-gray-500 text-sm">Gestioná las órdenes y el flujo del laboratorio</p>
                     </div>
@@ -517,6 +522,10 @@ export default async function PedidosPage({ searchParams }: PedidosPageProps) {
                                                             </div>
                                                         </div>
                                                     </div>
+                                                </div>
+                                                <div className="mt-2">
+                                                    <EtiquetasPedido pedidoId={pedido.id} iniciales={pedido.etiquetasProduccion} />
+                                                    <NotasInternasPedido pedidoId={pedido.id} pendientesIniciales={pedido._count.notasProduccion} />
                                                 </div>
                                             </TableCell>
                                         </TableRow>
