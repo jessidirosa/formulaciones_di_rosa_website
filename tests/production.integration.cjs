@@ -181,6 +181,22 @@ async function run() {
     assert.ok(html.includes('Fórmula checklist (30ml)'))
     assert.ok(!html.includes('P-TEST-CANCEL'))
   })
+  await test('product groups are alphabetic across pages, including accents, case and presentations',async()=>{
+    const fixtureNames=['Orden AZ Ácido (30ml)','Orden AZ ácido (60ml)',...Array.from({length:39},(_,i)=>'Orden AZ B'+String(i).padStart(2,'0')),'Orden AZ Zinc']
+    const fixture=await order('P-TEST-ORDEN','confirmado',fixtureNames.map((name,i)=>item(name,i+1)))
+    try {
+      const headings=async pagina=>{
+        const res=await fetch(base+'/admin/produccion?vista=productos&q=Orden%20AZ&pagina='+pagina,{headers:{cookie:ca}})
+        assert.equal(res.status,200)
+        return [...(await res.text()).matchAll(/<h2[^>]*>(Orden AZ [^<]+)<\/h2>/g)].map(m=>m[1])
+      }
+      assert.deepEqual(await headings(1),fixtureNames.slice(0,40))
+      assert.deepEqual(await headings(2),fixtureNames.slice(40))
+    } finally {
+      await prisma.pedidoItem.deleteMany({where:{pedidoId:fixture.id}})
+      await prisma.pedido.delete({where:{id:fixture.id}})
+    }
+  })
   const tag = (cookie,pedidoId,texto,quitar=false) => fetch(base+'/api/admin/produccion/etiquetas',{method:'PATCH',headers:{cookie,'Content-Type':'application/json'},body:JSON.stringify({pedidoId,texto,quitar})})
   const pdf = (cookie,query='') => fetch(base+'/api/admin/produccion/pdf?'+query,{headers:{cookie}})
   await test('shared tags are private, validated, normalized, reversible and audited',async()=>{
