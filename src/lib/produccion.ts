@@ -1,5 +1,6 @@
 import { Prisma } from "@prisma/client"
 import prisma from "@/lib/prisma"
+import {etiquetasClientesPorPedido,filtroEtiquetaPedido} from "@/lib/etiquetas-cliente"
 
 export const ESTADOS_PRODUCCION = ["confirmado", "en_produccion"] as const
 export const PEDIDOS_POR_PAGINA = 20
@@ -44,6 +45,7 @@ export type EstadoInterno = "EN_ESPERA" | "FINALIZADO"
 export type PedidoChecklist = {
     estadoInterno: EstadoInterno | null
     etiquetasProduccion: { clave: string; texto: string }[]
+    etiquetasCliente?: { clave: string; texto: string }[]
     id: number
     numero: string
     nombreCliente: string | null
@@ -99,7 +101,7 @@ export async function filtroPedidosProduccion({ search, grupo, responsable, etiq
                 }
         where.items = { some: match }
     }
-    if (etiqueta) where.etiquetasProduccion = { some: { clave: etiqueta } }
+    if (etiqueta) where.AND = [...(Array.isArray(where.AND) ? where.AND : []), await filtroEtiquetaPedido(etiqueta)]
     if (pedidoId) where.id = pedidoId
     return { where, referencia }
 }
@@ -114,7 +116,7 @@ export async function listarPedidosProduccion(filtros: FiltrosProduccion) {
         skip: (actual - 1) * PEDIDOS_POR_PAGINA,
         take: PEDIDOS_POR_PAGINA,
         select: {
-            id: true, numero: true, nombreCliente: true, apellidoCliente: true,
+            id: true, userId:true, emailCliente:true, numero: true, nombreCliente: true, apellidoCliente: true,
             estadoProduccion: { select: { estado: true } },
             etiquetasProduccion: { select: { clave: true, texto: true }, orderBy: { clave: "asc" } },
             fechaEstimadaEnvio: true, notasCliente: true, _count: { select: { notasProduccion: { where: { resueltaEn: null } } } }, asignacionProduccion: { select: { responsableId: true } },
@@ -127,7 +129,9 @@ export async function listarPedidosProduccion(filtros: FiltrosProduccion) {
             },
         },
     })
-    const pedidos: PedidoChecklist[] = rows.map(({ asignacionProduccion, estadoProduccion, _count, ...p }) => ({
+    const etiquetasCliente=await etiquetasClientesPorPedido(rows)
+    const pedidos: PedidoChecklist[] = rows.map(({ asignacionProduccion, estadoProduccion, _count, userId, emailCliente, ...p }) => ({
+        etiquetasCliente:etiquetasCliente.get(p.id)??[],
         estadoInterno: (estadoProduccion?.estado as EstadoInterno | undefined) ?? null,
         ...p, notasInternasPendientes: _count.notasProduccion, responsableId: asignacionProduccion?.responsableId ?? null, fechaEstimadaEnvio: p.fechaEstimadaEnvio?.toISOString() ?? null,
         items: p.items.map(i => ({
@@ -157,7 +161,7 @@ export async function listarGruposProduccion({ pagina, search, responsable, etiq
             AND prep."pedidoItemId" IS NULL
             AND NOT EXISTS (SELECT 1 FROM "EstadoProduccion" ep WHERE ep."pedidoId" = p."id" AND ep."estado" = 'FINALIZADO')
             ${responsableFiltro}
-            ${etiqueta ? Prisma.sql`AND EXISTS (SELECT 1 FROM "EtiquetaProduccion" e WHERE e."pedidoId" = p."id" AND e."clave" = ${etiqueta})` : Prisma.empty}
+            ${etiqueta ? Prisma.sql`AND (EXISTS (SELECT 1 FROM "EtiquetaProduccion" e WHERE e."pedidoId" = p."id" AND e."clave" = ${etiqueta}) OR EXISTS (SELECT 1 FROM "ClienteEtiqueta" ce JOIN "User" u ON u.id=ce."userId" WHERE ce.clave=${etiqueta} AND (p."userId"=u.id OR (p."userId" IS NULL AND p."emailCliente"=u.email))))` : Prisma.empty}
             AND i."cantidad" > 0
             AND strpos(lower(i."nombreProducto"), lower(${term})) > 0
         GROUP BY i."nombreProducto", i."productoId", NULLIF(i."notas", ''),

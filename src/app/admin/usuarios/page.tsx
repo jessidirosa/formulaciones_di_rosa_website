@@ -9,7 +9,9 @@ import { Card } from "@/components/ui/card"
 import { Table, TableHeader, TableRow, TableHead, TableBody, TableCell } from "@/components/ui/table"
 import { Badge } from "@/components/ui/badge"
 import { Input } from "@/components/ui/input"
-import { ShoppingBag, Mail, Search, Users, Star, ArrowUpDown, Download } from "lucide-react"
+import { Users, Star, ArrowUpDown } from "lucide-react"
+import EtiquetasPedido from "@/components/admin/produccion/EtiquetasPedido"
+import { normalizarEtiqueta } from "@/lib/etiquetas-produccion"
 import UserTagButton from "@/components/admin/UserTagButton"
 import ExportUsersButton from "@/components/admin/ExportUsersButton" // ✅ Componente nuevo que crearemos
 
@@ -17,6 +19,7 @@ interface UsuariosPageProps {
     searchParams: Promise<{
         search?: string
         sort?: 'nombre' | 'pedidos' | 'recientes' | 'antiguos'
+        etiqueta?: string
         tag?: 'PROFESIONAL' | 'CLIENTE' | 'ALL'
     }>
 }
@@ -33,6 +36,7 @@ export default async function UsuariosAdminPage({ searchParams }: UsuariosPagePr
     const query = params.search ?? ""
     const sort = params.sort ?? "recientes"
     const tagFilter = params.tag ?? "ALL"
+    const etiqueta = normalizarEtiqueta(params.etiqueta)?.clave ?? ""
 
     const ahora = new Date()
     const inicioMes = new Date(ahora.getFullYear(), ahora.getMonth(), 1)
@@ -47,13 +51,16 @@ export default async function UsuariosAdminPage({ searchParams }: UsuariosPagePr
         ]
     }
 
+    if(etiqueta) where.etiquetasCliente = {some:{clave:etiqueta}}
     if (tagFilter === 'PROFESIONAL') where.tags = 'PROFESIONAL'
     if (tagFilter === 'CLIENTE') where.tags = { not: 'PROFESIONAL' }
 
     // 1. Query a la base de datos
     let usuarios = await prisma.user.findMany({
         where,
-        include: {
+        select: {
+            id:true, nombre:true, apellido:true, email:true, tags:true, createdAt:true,
+            etiquetasCliente:{select:{etiqueta:{select:{clave:true,texto:true}}},orderBy:{clave:"asc"}},
             _count: {
                 select: {
                     pedidos: { where: { estado: { notIn: ["cancelado", "cancelled_expired"] } } }
@@ -78,7 +85,7 @@ export default async function UsuariosAdminPage({ searchParams }: UsuariosPagePr
     }
 
     const getQueryString = (overrides: Record<string, string>) => {
-        const current = { search: query, sort, tag: tagFilter, ...overrides }
+        const current = { search: query, sort, tag: tagFilter, etiqueta, ...overrides }
         return new URLSearchParams(current).toString()
     }
 
@@ -115,14 +122,16 @@ export default async function UsuariosAdminPage({ searchParams }: UsuariosPagePr
 
             {/* BARRA DE FILTROS Y BÚSQUEDA */}
             <div className="bg-white p-4 rounded-xl border border-gray-200 shadow-sm flex flex-col md:flex-row gap-4">
-                <form className="relative flex-1 group">
-                    <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-gray-400 group-focus-within:text-[#4A5D45]" />
+                <form className="flex flex-wrap items-center gap-2 flex-1">
+
                     <Input
                         name="search"
                         placeholder="Buscar cliente..."
                         defaultValue={query}
-                        className="pl-10 border-[#E9E9E0] focus-visible:ring-[#4A5D45] rounded-xl"
+                        className="flex-1 min-w-[140px] border-[#E9E9E0] focus-visible:ring-[#4A5D45] rounded-xl"
                     />
+                    <Input name="etiqueta" placeholder="Filtrar etiqueta" defaultValue={etiqueta} maxLength={40} className="flex-1 min-w-[120px]" />
+                    <button className="rounded-lg border px-3 py-2 text-sm">Buscar</button>
                     <input type="hidden" name="sort" value={sort} />
                     <input type="hidden" name="tag" value={tagFilter} />
                 </form>
@@ -165,6 +174,7 @@ export default async function UsuariosAdminPage({ searchParams }: UsuariosPagePr
                                 </TableHead>
                                 <TableHead className="text-[11px] font-black text-gray-400 text-center uppercase tracking-wider">Este Mes</TableHead>
                                 <TableHead className="text-[11px] font-black text-gray-400 uppercase tracking-wider">Categoría</TableHead>
+                                <TableHead>Etiquetas internas</TableHead>
                                 <TableHead></TableHead>
                             </TableRow>
                         </TableHeader>
@@ -199,6 +209,7 @@ export default async function UsuariosAdminPage({ searchParams }: UsuariosPagePr
                                                 {u.tags || 'CLIENTE FINAL'}
                                             </Badge>
                                         </TableCell>
+                                        <TableCell className="min-w-[220px]"><EtiquetasPedido cliente pedidoId={u.id} iniciales={u.etiquetasCliente.map(e=>e.etiqueta)} /></TableCell>
                                         <TableCell className="text-right">
                                             <UserTagButton userId={u.id} currentTag={u.tags} />
                                         </TableCell>

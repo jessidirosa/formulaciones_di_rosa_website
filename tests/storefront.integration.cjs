@@ -1,0 +1,87 @@
+/* Run only against local disposable database, with SMTP and Mercado Pago disabled. */
+const assert=require('node:assert/strict')
+const {PrismaClient}=require('@prisma/client')
+const bcrypt=require('bcryptjs')
+const db=new URL(process.env.DATABASE_URL||'invalid:')
+if(!['localhost','127.0.0.1'].includes(db.hostname)||db.pathname!='/dirosa_test'||process.env.SMTP_HOST)throw new Error('Disposable local DB and no SMTP required')
+const prisma=new PrismaClient(), base='http://localhost:3100'
+const test=async(name,fn)=>{await fn();console.log('PASS',name)}
+async function login(email){
+ const r=await fetch(base+'/api/auth/csrf'),{csrfToken}=await r.json()
+ const res=await fetch(base+'/api/auth/callback/credentials',{method:'POST',redirect:'manual',headers:{cookie:r.headers.getSetCookie().map(v=>v.split(';')[0]).join('; '),'Content-Type':'application/x-www-form-urlencoded'},body:new URLSearchParams({csrfToken,email,password:'local-only-test',callbackUrl:base+'/mi-cuenta',json:'true'})})
+ const cookie=res.headers.getSetCookie().map(v=>v.split(';')[0]).filter(v=>v.includes('session-token')).join('; ')
+ assert.ok(cookie);return cookie
+}
+const request=(url,cookie='',body,method='PATCH')=>fetch(base+url,{method:body===undefined?'GET':method,headers:{cookie,'Content-Type':'application/json'},...(body===undefined?{}:{body:JSON.stringify(body)})})
+async function run(){
+ const passwordHash=await bcrypt.hash('local-only-test',4)
+ const account=await prisma.user.create({data:{nombre:'Jessi Prueba',apellido:'Local',email:'storefront@example.test',passwordHash}})
+ const admin=await login('produccion-a@example.test'), client=await login(account.email)
+ await test('profile saves without changing password and supports partial checkout updates',async()=>{
+  const res=await request('/api/auth/me',client,{nombre:'Jessi Actualizada',telefono:'1111222233',currentPassword:'',newPassword:''})
+  assert.equal(res.status,200);assert.equal((await res.json()).user.nombre,'Jessi Actualizada')
+  const r=await request('/api/auth/me',client,{direccion:'Calle de prueba 10',localidad:'Caseros'})
+  assert.equal(r.status,200)
+  const row=await prisma.user.findUnique({where:{id:account.id}})
+  assert.equal(row.passwordHash,passwordHash);assert.equal(row.telefono,'1111222233');assert.equal(row.direccion,'Calle de prueba 10')
+  assert.equal((await request('/api/auth/me',client,{currentPassword:'incorrecta',newPassword:'example-pass',telefono:'000'})).status,400)
+  assert.equal((await prisma.user.findUnique({where:{id:account.id}})).telefono,'1111222233')
+  assert.equal((await request('/api/auth/me',client,{email:'produccion-a@example.test'})).status,400)
+  assert.equal((await request('/api/auth/me','',{nombre:'No autorizado'})).status,401)
+ })
+ const item=(name)=>({nombreProducto:name,cantidad:1,subtotal:5000})
+ const linked=await prisma.pedido.create({data:{numero:'P-TAG-LINKED',estado:'confirmado',subtotal:5000,total:5000,costoEnvio:0,publicToken:'local-tag-public',userId:account.id,emailCliente:account.email,items:{create:item('Prueba etiqueta vinculada')}}})
+ const unlinked=await prisma.pedido.create({data:{numero:'P-TAG-MANUAL',estado:'confirmado',subtotal:5000,total:5000,costoEnvio:0,emailCliente:account.email,items:{create:item('Prueba etiqueta manual')}}})
+ const tag=(cookie,texto,quitar=false)=>request('/api/admin/clientes/etiquetas',cookie,{userId:account.id,texto,quitar})
+ await test('customer tag requires admin; normalize, reuse, retain catalog on removal',async()=>{
+  assert.equal((await tag(client,'Preferencial')).status,401)
+  assert.equal((await request('/api/admin/clientes/etiquetas',client)).status,401)
+  assert.equal((await tag(admin,'Preferencial')).status,200)
+  assert.equal((await tag(admin,'  PREFERÉNCIAL ')).status,200)
+  assert.equal(await prisma.clienteEtiqueta.count({where:{userId:account.id}}),1)
+  assert.equal((await tag(admin,'preferencial',true)).status,200)
+  assert.equal(await prisma.etiquetaCliente.count({where:{clave:'preferencial'}}),1)
+  assert.equal((await tag(admin,'preferencial')).status,200)
+  const catalog=await (await request('/api/admin/clientes/etiquetas?q=pref',admin)).json()
+  assert.deepEqual(catalog.etiquetas,[{clave:'preferencial',texto:'Preferencial'}])
+  assert.equal((await prisma.user.findUnique({where:{id:account.id}})).tags,null)
+ })
+ await test('tags inherited in both order views, grouped filter and intake PDF; never in public order or profile',async()=>{
+  const p=await request('/admin/produccion?etiqueta=preferencial',admin);assert.equal(p.status,200)
+  const html=await p.text();assert.ok(html.includes(linked.numero)&&html.includes(unlinked.numero)&&html.includes('Preferencial'))
+  const group=await request('/admin/produccion?vista=productos&etiqueta=preferencial',admin);assert.equal(group.status,200)
+  const groups=await group.text();assert.ok(groups.includes('Prueba etiqueta vinculada')&&groups.includes('Prueba etiqueta manual'))
+  const orders=await request('/admin/pedidos?search=P-TAG-',admin);assert.equal(orders.status,200);assert.ok((await orders.text()).includes('Preferencial'))
+  const pdf=await request('/api/admin/produccion/pdf?etiqueta=preferencial',admin);assert.equal(pdf.status,200);assert.equal(Buffer.from(await pdf.arrayBuffer()).subarray(0,5).toString(),'%PDF-')
+  for(const u of ['/api/pedidos/public/local-tag-public','/api/auth/me','/api/pedidos/mis-pedidos']){
+   const res=await request(u,client);assert.equal(res.status,200);assert.ok(!(await res.text()).includes('Preferencial'))
+  }
+  assert.equal((await request('/api/pedidos/'+linked.id,client)).status,200)
+  assert.equal((await request('/api/pedidos/'+unlinked.id,'')).status,401)
+ })
+ const product=await prisma.producto.create({data:{nombre:'Prueba compra única',slug:'prueba-compra-unica',precio:210000,stock:5,descripcionCorta:'Prueba de tienda',descripcionLarga:'Detalle de prueba'}})
+ const multi=await prisma.producto.create({data:{nombre:'Prueba compra múltiple',slug:'prueba-compra-multiple',precio:999999,stock:0,descripcionCorta:'Prueba de tienda',descripcionLarga:'Detalle de prueba múltiple',presentaciones:{create:[{nombre:'30 ml',precio:13000,stock:5},{nombre:'60 ml',precio:23000,stock:5}]}}})
+ await prisma.producto.create({data:{nombre:'Prueba compra presentación única',slug:'prueba-compra-presentacion-unica',precio:100,stock:0,descripcionCorta:'Prueba de tienda',presentaciones:{create:{nombre:'50 ml',precio:32000,stock:4}}}})
+ const order={nombreCliente:'Cliente',apellidoCliente:'Local',emailCliente:account.email,telefonoCliente:'1234567890',dniCliente:'12345678',tipoEntrega:'MOTOMENSAJERIA',metodoPago:'TRANSFERENCIA',subtotal:210000,costoEnvio:0,descuento:21000,total:189000,items:[{productoId:product.id,nombreProducto:product.nombre,cantidad:1,precioUnitario:210000,subtotal:210000}],direccion:'Calle ficticia',provincia:'Buenos Aires',localidad:'Caseros',codigoPostal:'1678'}
+ await test('shipping rules enforced at server; transfer order independent of Mercado Pago',async()=>{
+  const count=await prisma.pedido.count()
+  assert.equal((await request('/api/checkout/create-order','',order,'POST')).status,400)
+  assert.equal((await request('/api/checkout/create-order','',{...order,tipoEntrega:'ENVIO_DOMICILIO',carrier:'ANDREANI',costoEnvio:10000,total:199000},'POST')).status,400)
+  assert.equal(await prisma.pedido.count(),count)
+  const res=await request('/api/checkout/create-order','',{...order,aceptaCostoMoto:true},'POST')
+  assert.equal(res.status,200,await res.clone().text())
+  const created=await prisma.pedido.findFirst({where:{publicToken:(await res.json()).pedidoId}})
+  assert.equal(created.estado,'pending_payment_transfer');assert.equal(created.tipoEntrega,'MOTOMENSAJERIA');assert.equal(created.costoEnvio,0);assert.equal(created.mercadopagoUrl,null)
+  assert.equal((await prisma.user.findUnique({where:{id:account.id}})).telefono,'1111222233','guest must not modify account')
+  const mail=await request('/api/checkout/create-order',client,{...order,tipoEntrega:'ENVIO_DOMICILIO',carrier:'ANDREANI'},'POST')
+  assert.equal(mail.status,200,await mail.clone().text())
+  const delivered=await prisma.pedido.findFirst({where:{publicToken:(await mail.json()).pedidoId}})
+  assert.equal(delivered.costoEnvio,0);assert.equal(delivered.carrier,'ANDREANI')
+ })
+ await test('detail endpoint returns minimal active data',async()=>{
+  const r=await request('/api/productos/detalle/'+multi.slug)
+  assert.equal(r.status,200);assert.deepEqual(await r.json(),{descripcionLarga:'Detalle de prueba múltiple'})
+  assert.equal((await request('/api/productos/detalle/inexistente')).status,404)
+ })
+}
+run().catch(e=>{console.error(e);process.exitCode=1}).finally(()=>prisma.$disconnect())

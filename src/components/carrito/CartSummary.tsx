@@ -1,3 +1,4 @@
+import { ENVIO_GRATIS_MINIMO, correoBonificado } from "@/lib/shipping/policy"
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Separator } from '@/components/ui/separator'
 import { Truck, ShieldCheck, CreditCard } from 'lucide-react'
@@ -24,8 +25,7 @@ export default function CartSummary({
     }).format(price)
   }
 
-  const ENVIO_GRATIS_MINIMO = 200000
-  const envioGratis = subtotal >= ENVIO_GRATIS_MINIMO
+  const envioGratis = correoBonificado(subtotal)
   const faltaParaEnvioGratis = ENVIO_GRATIS_MINIMO - subtotal
   const porcentajeProgreso = Math.min((subtotal / ENVIO_GRATIS_MINIMO) * 100, 100)
 
@@ -52,7 +52,7 @@ export default function CartSummary({
             {!envioGratis ? (
               <div className="space-y-2">
                 <div className="flex justify-between text-[10px] uppercase tracking-wider font-bold text-[#A3B18A]">
-                  <span>Faltan {formatPrice(faltaParaEnvioGratis)} para envío gratis</span>
+                  <span>Faltan {formatPrice(faltaParaEnvioGratis)} para envío gratis por correo</span>
                   <span>{Math.round(porcentajeProgreso)}%</span>
                 </div>
                 <div className="w-full bg-[#F5F5F0] rounded-full h-1.5 overflow-hidden">
@@ -64,7 +64,7 @@ export default function CartSummary({
               </div>
             ) : (
               <div className="flex items-center gap-2 text-[#4A5D45] bg-[#E9E9E0] p-2 rounded-xl text-[10px] uppercase tracking-widest font-bold justify-center">
-                <Truck className="w-3 h-3" /> ¡Tu envío es sin cargo!
+                <Truck className="w-3 h-3" /> ¡Tenés envío gratis por correo!
               </div>
             )}
           </div>

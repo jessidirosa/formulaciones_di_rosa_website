@@ -1,14 +1,15 @@
 'use client'
 
 import Link from 'next/link'
-import { memo, useState } from 'react'
+import { memo } from 'react'
 import type { ProductoCatalogo } from '@/lib/catalog-search'
 import { Card, CardContent, CardFooter, CardHeader } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/ui/badge'
 import { useCart } from '@/contexts/CartContext'
-import { ShoppingCart, Eye, Sparkles, Loader2, CreditCard, ShoppingBag } from 'lucide-react'
-import { useRouter } from 'next/navigation'
+import { Eye, CreditCard } from 'lucide-react'
+import { useProductQuickView } from './ProductQuickViewProvider'
+import { precioMostrado, stockDisponible, productoParaCarrito } from '@/lib/product-purchase'
 
 
 interface ProductCardProps {
@@ -25,48 +26,21 @@ const formatPrice = (price: number) => priceFormatter.format(price)
 
 function ProductCard({ producto, imagenPrioritaria = false }: ProductCardProps) {
   const { addItem } = useCart()
-  const router = useRouter()
-  const [isLoading, setIsLoading] = useState(false)
-
-  const tienePresentaciones = producto.presentaciones && producto.presentaciones.length > 0
-  const precioBase = tienePresentaciones
-    ? Math.min(...producto.presentaciones!.map(p => p.precio))
-    : producto.precio
-
-  const stockTotal = tienePresentaciones
-    ? producto.presentaciones!.reduce((acc, p) => acc + p.stock, 0)
-    : (producto.stock || 0)
-
+  const abrirDetalle = useProductQuickView()
+  const variasPresentaciones = producto.presentaciones.length > 1
+  const precioBase = precioMostrado(producto)
+  const stockTotal = stockDisponible(producto)
   const precioTransferencia = precioBase * 0.9
-
-  const handleAddToCart = async (e: React.MouseEvent) => {
-    e.preventDefault()
-    if (tienePresentaciones) {
-      router.push(`/tienda/${producto.slug}`)
-      return
-    }
-
-    setIsLoading(true)
-    try {
-      const productoCarrito = {
-        id: producto.id,
-        nombre: producto.nombre,
-        slug: producto.slug,
-        precio: precioBase,
-        imagen: producto.imagen,
-        categoria: producto.categoria
-      }
-      addItem(productoCarrito as any, 1)
-    } catch (error) {
-      console.error('Error al agregar producto:', error)
-    } finally {
-      setIsLoading(false)
-    }
+  const verDetalle = (e: { preventDefault(): void }) => { e.preventDefault(); abrirDetalle(producto) }
+  const handleAddToCart = () => {
+    if (stockTotal <= 0) return
+    if (variasPresentaciones) { abrirDetalle(producto); return }
+    addItem(productoParaCarrito(producto, producto.presentaciones[0] ?? null), 1)
   }
 
   return (
     <Card className="group overflow-hidden hover:shadow-xl transition-all duration-500 border-none bg-white rounded-2xl shadow-sm flex flex-col h-full max-w-sm mx-auto w-full text-left">
-      <Link prefetch={false} href={`/tienda/${producto.slug}`} className="relative block aspect-square overflow-hidden bg-[#F9F9F7]">
+      <Link prefetch={false} href={`/tienda/${producto.slug}`} onNavigate={verDetalle} className="relative block aspect-square overflow-hidden bg-[#F9F9F7]">
         <img
           loading={imagenPrioritaria ? "eager" : "lazy"}
           decoding="async"
@@ -118,7 +92,7 @@ function ProductCard({ producto, imagenPrioritaria = false }: ProductCardProps) 
             )}
           </div>
 
-          <Link prefetch={false} href={`/tienda/${producto.slug}`}>
+          <Link prefetch={false} href={`/tienda/${producto.slug}`} onNavigate={verDetalle}>
             {/* ✅ NOMBRE COMPLETO */}
             <h3 className="font-bold text-[#3A4031] text-base leading-tight group-hover:text-[#4A5D45] transition-colors uppercase tracking-tight">
               {producto.nombre}
@@ -141,7 +115,7 @@ function ProductCard({ producto, imagenPrioritaria = false }: ProductCardProps) 
           <div className="flex flex-row justify-between items-end px-1 gap-2">
             <div className="flex flex-col text-left">
               <span className="text-[8px] md:text-[9px] uppercase tracking-widest text-[#A3B18A] font-black leading-none mb-1">
-                {tienePresentaciones ? 'Desde' : 'Precio de lista'}
+                {variasPresentaciones ? 'Desde' : 'Precio de lista'}
               </span>
               <div className="flex items-center gap-1">
                 <CreditCard className="hidden xs:block h-3 w-3 text-[#5B6350]" />
@@ -177,19 +151,15 @@ function ProductCard({ producto, imagenPrioritaria = false }: ProductCardProps) 
         <div className="w-full flex gap-2">
           <button
             onClick={handleAddToCart}
-            disabled={isLoading || stockTotal === 0}
+            disabled={stockTotal === 0}
             className={`flex-[3] rounded-xl h-10 font-bold text-[10px] uppercase tracking-widest transition-all
     ${stockTotal === 0 ? 'bg-gray-100 text-gray-400' : 'bg-[#4A5D45] text-white hover:bg-[#3A4031]'}`}
           >
-            {isLoading ? (
-              <Loader2 className="h-4 w-4 animate-spin mx-auto" />
-            ) : (
-              <span className="whitespace-nowrap px-1">
-                {stockTotal === 0 ? 'Sin Stock' : tienePresentaciones ? 'Opciones' : 'Añadir'}
-              </span>
-            )}
+            <span className="whitespace-nowrap px-1">
+              {stockTotal === 0 ? 'Sin stock' : variasPresentaciones ? 'Opciones' : 'Añadir'}
+            </span>
           </button>
-          <Link prefetch={false} href={`/tienda/${producto.slug}`} className="flex-1">
+          <Link prefetch={false} href={`/tienda/${producto.slug}`} onNavigate={verDetalle} className="flex-1" aria-label={`Ver detalle de ${producto.nombre}`}>
             <Button variant="outline" className="h-10 w-full p-0 rounded-xl border-[#D6D6C2] text-[#4A5D45]">
               <Eye className="h-4 w-4" />
             </Button>

@@ -1,7 +1,8 @@
 "use client"
 
 import { useUser } from "@/contexts/UserContext"
-import { useState } from "react"
+import { useState, useEffect } from "react"
+import { destinoDespuesDeAcceso } from "@/lib/checkout-navigation"
 import { useRouter } from "next/navigation"
 import { signIn } from "next-auth/react"
 import { Card, CardHeader, CardTitle, CardContent } from "@/components/ui/card"
@@ -17,6 +18,8 @@ export default function LoginPage() {
   const [password, setPassword] = useState("")
   const [error, setError] = useState("")
   const [loading, setLoading] = useState(false)
+  const [volver,setVolver] = useState<string|null>(null)
+  useEffect(()=>{setVolver(destinoDespuesDeAcceso(new URLSearchParams(window.location.search).get("volver")))},[])
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
@@ -36,7 +39,7 @@ export default function LoginPage() {
       }
 
       await refreshUser()
-      router.push("/")
+      router.push(destinoDespuesDeAcceso(new URLSearchParams(window.location.search).get("volver")) || "/mi-cuenta")
     } catch (err) {
       console.error("Error en login:", err)
       setError("Error de conexión. Por favor, reintente.")
@@ -123,7 +126,7 @@ export default function LoginPage() {
               <div className="pt-6 border-t border-[#F5F5F0] text-center">
                 <p className="text-xs text-[#5B6350]">
                   ¿Aún no sos parte de nuestra comunidad? <br className="md:hidden" />
-                  <Link href="/mi-cuenta/registro" className="text-[#4A5D45] font-bold hover:underline ml-1">
+                  <Link href={volver ? `/mi-cuenta/registro?volver=${volver}` : "/mi-cuenta/registro"} className="text-[#4A5D45] font-bold hover:underline ml-1">
                     Crea tu cuenta aquí
                   </Link>
                 </p>

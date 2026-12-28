@@ -1,3 +1,4 @@
+import { AVISO_CORREO_GRATIS, AVISO_MOTO } from "@/lib/shipping/policy"
 import { Truck, Clock, MapPin, PackageCheck } from 'lucide-react'
 
 export default function EnviosPage() {
@@ -41,8 +42,8 @@ export default function EnviosPage() {
                             <PackageCheck className="w-5 h-5" /> Condiciones de Despacho
                         </h2>
                         <ul className="list-disc pl-5 text-sm text-[#5B6350] space-y-2">
-                            <li><strong>Envíos por Correo:</strong> El costo debe ser abonado junto con el pedido previo al despacho.</li>
-                            <li><strong>Motomensajería:</strong> Trabajamos con una empresa externa. El valor es aproximado y puede abonarse al recibir (solo el envío). El valor de los productos debe estar pago en su totalidad previamente.</li>
+                            <li><strong>Envíos por Correo:</strong> El costo debe ser abonado junto con el pedido previo al despacho. {AVISO_CORREO_GRATIS}</li>
+                            <li><strong>Motomensajería:</strong> Trabajamos con una empresa externa. {AVISO_MOTO} El valor de los productos debe estar pago en su totalidad previamente.</li>
                             <li>Todos los envíos se realizan una vez que el pago de la mercadería ha sido acreditado.</li>
                         </ul>
                     </section>
