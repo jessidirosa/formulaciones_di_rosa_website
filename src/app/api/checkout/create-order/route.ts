@@ -5,6 +5,9 @@ import { sendEmail, ADMIN_EMAIL } from "@/lib/email"
 import { emailPedidoRecibido, emailNuevoPedidoAdmin } from "@/lib/emailTemplates"
 import { calcularFechaEstimada } from "@/lib/capacity"
 import crypto from "crypto"
+import { costoEnvioOnline, TIPOS_ENTREGA, ES_CORREO, type TipoEntrega } from "@/lib/shipping/policy"
+import { getServerSession } from "next-auth"
+import { authOptions } from "@/lib/auth"
 
 // Función para generar un código aleatorio corto
 function generarCodigoPedido(length = 6) {
@@ -20,16 +23,28 @@ export async function POST(req: Request) {
   try {
     const data = await req.json()
 
+    const tipo = data.tipoEntrega === "SUCURSAL" ? "SUCURSAL_CORREO" : data.tipoEntrega
+    const rechazo = (error:string)=>NextResponse.json({ok:false,error},{status:400})
+    if(!TIPOS_ENTREGA.includes(tipo))return rechazo("Elegí una modalidad de entrega válida.")
+    if(tipo==="MOTOMENSAJERIA" && data.aceptaCostoMoto!==true)return rechazo("Confirmá que el costo de motomensajería se abona por separado.")
+    const rawItems=Array.isArray(data.items)?data.items:[]
+    if(!rawItems.length || rawItems.some((i:any)=>!Number.isSafeInteger(i.cantidad)||i.cantidad<=0||!Number.isFinite(i.precioUnitario)||i.precioUnitario<0||!Number.isFinite(i.subtotal)||Math.abs(i.subtotal-i.precioUnitario*i.cantidad)>0.01))return rechazo("Revisá los productos del carrito.")
+    const subtotal=rawItems.reduce((sum:number,i:any)=>sum+i.subtotal,0)
+    if(!Number.isSafeInteger(subtotal)||subtotal!==data.subtotal)return rechazo("El subtotal del carrito cambió. Volvé al carrito y revisá los importes.")
+    const costoEnvio=costoEnvioOnline(tipo as TipoEntrega,subtotal)
+    if(data.costoEnvio!==costoEnvio)return rechazo("El costo de envío cambió. Volvé a seleccionar la modalidad de entrega.")
+    if(!Number.isSafeInteger(data.descuento??0)||(data.descuento??0)<0||data.total!==subtotal+costoEnvio-(data.descuento??0)||data.total<0)return rechazo("Revisá el total de tu compra.")
+    if(ES_CORREO(tipo)&&!["CORREO_ARGENTINO","ANDREANI"].includes(data.carrier))return rechazo("Elegí una empresa de correo válida.")
     let userId: number | null = null
     if (data.emailCliente) {
       const user = await prisma.user.findUnique({
-        where: { email: data.emailCliente },
+        where: { email: data.emailCliente }, select:{id:true},
       })
       if (user) userId = user.id
     }
 
     const fechaEstimada = await calcularFechaEstimada()
-    const rawTipoEntrega = (data.tipoEntrega || "").toUpperCase()
+    const rawTipoEntrega = tipo
 
     let metodoEnvio: string
     let tipoEntregaFinal = rawTipoEntrega
@@ -55,7 +70,6 @@ export async function POST(req: Request) {
       ? (data.carrier || "CORREO_ARGENTINO")
       : null;
 
-    const rawItems = Array.isArray(data.items) ? data.items : []
     const itemsCreate = rawItems.map((item: any) => {
       // 🔍 Buscamos la nota en todos los lugares posibles según la estructura del CartContext
       const notaExtraida =
@@ -65,7 +79,7 @@ export async function POST(req: Request) {
         "";
 
       return {
-        productoId: Number(item.productoId) || Number(item.producto?.id) || null,
+        productoId: item.presentacionId ? null : Number(item.productoId) || Number(item.producto?.id) || null,
         nombreProducto: item.nombreProducto || item.producto?.nombre,
         cantidad: Number(item.cantidad),
         subtotal: Number(item.subtotal),
@@ -153,8 +167,8 @@ export async function POST(req: Request) {
         codigoPostal: data.codigoPostal || null,
         notasCliente: data.notasCliente ?? null,
         fechaEstimadaEnvio: fechaEstimada,
-        subtotal: data.subtotal,
-        costoEnvio: data.costoEnvio,
+        subtotal,
+        costoEnvio,
         descuento: data.descuento ?? 0,
         total: data.total,
         estado: estadoPedido,
@@ -175,7 +189,8 @@ export async function POST(req: Request) {
       include: { items: true },
     })
 
-    if (userId) {
+    const session = await getServerSession(authOptions)
+    if (userId && Number((session?.user as {id?:string}|undefined)?.id)===userId) {
       await prisma.user.update({
         where: { id: userId },
         data: { telefono: data.telefonoCliente }
@@ -221,6 +236,9 @@ export async function POST(req: Request) {
       console.error("⚠️ Error en notificaciones:", e)
     }
 
+
+    // Transferencia is independent of Mercado Pago. Do not create a preference or wait for that external service.
+    if(isTransfer) return NextResponse.json({ok:true,pedidoId:pedido.publicToken})
 
     // --- MERCADO PAGO ---
 
@@ -270,8 +288,6 @@ export async function POST(req: Request) {
       where: { id: pedido.id },
       data: { mercadopagoUrl: preferencia.init_point }
     })
-
-    await new Promise(resolve => setTimeout(resolve, 500));
 
     return NextResponse.json({
       ok: true,

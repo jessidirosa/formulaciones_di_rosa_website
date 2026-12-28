@@ -50,3 +50,22 @@ test('ordenamientos locales y limpieza del filtro no mutan el catálogo original
   assert.deepEqual(ids(filtrarCatalogo(fichas, { busqueda, orden: 'nombre' })), [1, 4, 2, 5, 3])
   assert.deepEqual(ids(filtrarCatalogo(fichas, {})), ids(fichas))
 })
+
+test('orden de precio coincide con el precio visible, incluye presentaciones y disponibilidad',()=>{
+  const products=[
+    {...fichas[0],precio:1,presentaciones:[{precio:500,stock:2},{precio:100,stock:0}]},
+    {...fichas[1],precio:1000,presentaciones:[{precio:150,stock:1}]},
+    {...fichas[2],precio:300,presentaciones:[]}
+  ]
+  assert.deepEqual(ids(filtrarCatalogo(products,{orden:'precio-asc'})),[2,3,1])
+  assert.deepEqual(ids(filtrarCatalogo(products,{orden:'precio-desc'})),[1,3,2])
+})
+const {costoEnvioOnline,correoBonificado}=require('../src/lib/shipping/policy.ts')
+test('bonificación solo por correo; moto siempre se cotiza fuera de checkout',()=>{
+  assert.equal(costoEnvioOnline('ENVIO_DOMICILIO',199999),10000)
+  assert.equal(costoEnvioOnline('SUCURSAL_CORREO',199999),7500)
+  assert.equal(costoEnvioOnline('ENVIO_DOMICILIO',200000),0)
+  assert.equal(costoEnvioOnline('SUCURSAL_CORREO',200000),0)
+  assert.equal(correoBonificado(200000),true)
+  assert.equal(costoEnvioOnline('MOTOMENSAJERIA',500000),0)
+})

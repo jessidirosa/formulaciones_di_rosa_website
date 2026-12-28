@@ -41,7 +41,7 @@ export default function CartItem({ item }: CartItemProps) {
 
   return (
     // Agregamos relative y pr-10 para dejar espacio al tachito
-    <div className="flex gap-4 md:gap-6 group py-2 relative pr-10">
+    <div className="flex gap-2 sm:gap-4 md:gap-6 group py-2 relative pr-7">
 
       {/* BOTÓN ELIMINAR MEJORADO: Posición absoluta para que no se tape */}
       <Button
@@ -55,7 +55,7 @@ export default function CartItem({ item }: CartItemProps) {
       </Button>
 
       <Link href={`/tienda/${item.producto.slug}`} className="flex-shrink-0">
-        <div className="w-20 h-20 md:w-24 md:h-24 rounded-2xl overflow-hidden bg-[#F9F9F7] border border-[#E9E9E0]">
+        <div className="w-14 h-14 sm:w-20 sm:h-20 md:w-24 md:h-24 rounded-2xl overflow-hidden bg-[#F9F9F7] border border-[#E9E9E0]">
           <img
             src={item.producto.imagen ?? undefined}
             alt={item.producto.nombre}
@@ -89,20 +89,20 @@ export default function CartItem({ item }: CartItemProps) {
           )}
         </div>
 
-        <div className="flex items-end justify-between mt-4">
-          <div className="flex items-center gap-4">
+        <div className="flex flex-wrap gap-2 items-end justify-between mt-4">
+          <div className="flex items-center gap-2">
             <div className="flex items-center bg-[#F9F9F7] border border-[#E9E9E0] rounded-xl overflow-hidden h-9 shadow-sm">
               <Button
                 variant="ghost"
                 size="sm"
                 onClick={() => handleQuantityChange(item.cantidad - 1)}
                 disabled={isUpdating || item.cantidad <= 1}
-                className="px-3 hover:bg-[#E9E9E0] text-[#4A5D45] h-full rounded-none"
+                className="px-2 sm:px-3 hover:bg-[#E9E9E0] text-[#4A5D45] h-full rounded-none"
               >
                 <Minus className="h-3 w-3" />
               </Button>
 
-              <span className="px-3 text-xs font-bold text-[#3A4031] min-w-[2rem] text-center">
+              <span className="px-2 text-xs font-bold text-[#3A4031] min-w-[2rem] text-center">
                 {item.cantidad}
               </span>
 
@@ -111,7 +111,7 @@ export default function CartItem({ item }: CartItemProps) {
                 size="sm"
                 onClick={() => handleQuantityChange(item.cantidad + 1)}
                 disabled={isUpdating}
-                className="px-3 hover:bg-[#E9E9E0] text-[#4A5D45] h-full rounded-none"
+                className="px-2 sm:px-3 hover:bg-[#E9E9E0] text-[#4A5D45] h-full rounded-none"
               >
                 <Plus className="h-3 w-3" />
               </Button>

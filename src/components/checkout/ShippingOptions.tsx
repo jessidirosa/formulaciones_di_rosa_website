@@ -7,9 +7,11 @@ import { Label } from '@/components/ui/label'
 import { RadioGroup, RadioGroupItem } from '@/components/ui/radio-group'
 import { CheckoutData } from '@/app/checkout/page'
 import { Truck, Bike, ChevronRight, Store, Loader2, MapPin, ExternalLink, AlertCircle, Search } from 'lucide-react'
+import { AVISO_MOTO, AVISO_CORREO_GRATIS, correoBonificado, costoEnvioOnline } from '@/lib/shipping/policy'
 import { toast } from 'sonner'
 
 interface ShippingOptionsProps {
+  subtotal: number
   data: CheckoutData
   onChange: (data: Partial<CheckoutData>) => void
   onNext: () => void
@@ -29,7 +31,7 @@ const CARRIERS = [
   },
 ] as const
 
-export default function ShippingOptions({ data, onChange, onNext, onBack }: ShippingOptionsProps) {
+export default function ShippingOptions({ subtotal, data, onChange, onNext, onBack }: ShippingOptionsProps) {
   const [errors, setErrors] = useState<Record<string, string>>({})
   const [loadingSucursales, setLoadingSucursales] = useState(false)
   const [busquedaIntentada, setBusquedaIntentada] = useState(false)
@@ -72,6 +74,7 @@ export default function ShippingOptions({ data, onChange, onNext, onBack }: Ship
       if (!data.provincia?.trim()) newErrors.provincia = 'Requerido'
       if (!data.codigoPostal?.trim()) newErrors.codigoPostal = 'Requerido'
     }
+    if (data.tipoEntrega === 'MOTOMENSAJERIA' && !data.aceptaCostoMoto) newErrors.moto = 'Confirmá que entendés el costo separado de la moto.'
     if (data.tipoEntrega === 'SUCURSAL_CORREO') {
       if (!data.sucursalId && !data.sucursalCorreo?.trim()) {
         newErrors.sucursalCorreo = 'Debés seleccionar o indicar una sucursal'
@@ -93,6 +96,7 @@ export default function ShippingOptions({ data, onChange, onNext, onBack }: Ship
     const value = v as CheckoutData['tipoEntrega'];
     onChange({
       tipoEntrega: value,
+      aceptaCostoMoto: false,
       sucursalId: '',
       sucursalNombre: '',
       sucursalCorreo: '',
@@ -100,6 +104,7 @@ export default function ShippingOptions({ data, onChange, onNext, onBack }: Ship
     });
     setListaSucursales([]);
     setBusquedaIntentada(false);
+    setErrors({});
   }
 
   const currentCarrierLink = CARRIERS.find(c => c.value === data.carrier)?.link
@@ -122,7 +127,7 @@ export default function ShippingOptions({ data, onChange, onNext, onBack }: Ship
             <RadioGroupItem value="MOTOMENSAJERIA" />
             <div className="flex-1 text-left">
               <span className="font-bold text-[#3A4031] uppercase text-xs">Motomensajería Rápida</span>
-              <p className="text-[11px] text-[#5B6350]">CABA y GBA. Costo a coordinar.</p>
+              <p className="text-[11px] text-[#5B6350]">CABA y GBA · Costo adicional a coordinar, no bonificado.</p>
             </div>
           </label>
 
@@ -130,7 +135,7 @@ export default function ShippingOptions({ data, onChange, onNext, onBack }: Ship
             <RadioGroupItem value="ENVIO_DOMICILIO" />
             <div className="flex-1 text-left">
               <span className="font-bold text-[#3A4031] uppercase text-xs">Envío a Domicilio</span>
-              <p className="text-[11px] text-[#5B6350]">Correo Argentino o Andreani.</p>
+              <p className="text-[11px] text-[#5B6350]">Correo Argentino o Andreani. {correoBonificado(subtotal)?"Sin cargo":costoEnvioOnline("ENVIO_DOMICILIO",subtotal).toLocaleString("es-AR",{style:"currency",currency:"ARS",maximumFractionDigits:0})}</p>
             </div>
           </label>
 
@@ -138,10 +143,16 @@ export default function ShippingOptions({ data, onChange, onNext, onBack }: Ship
             <RadioGroupItem value="SUCURSAL_CORREO" />
             <div className="flex-1 text-left">
               <span className="font-bold text-[#3A4031] uppercase text-xs">Punto de Retiro (Correo)</span>
-              <p className="text-[11px] text-[#5B6350]">Retirá en sucursal oficial.</p>
+              <p className="text-[11px] text-[#5B6350]">Retirá en sucursal oficial. {correoBonificado(subtotal)?"Sin cargo":costoEnvioOnline("SUCURSAL_CORREO",subtotal).toLocaleString("es-AR",{style:"currency",currency:"ARS",maximumFractionDigits:0})}</p>
             </div>
           </label>
         </RadioGroup>
+        <p className="bg-[#E8EDE3] rounded-xl p-3 text-sm text-[#3A4031]">{AVISO_CORREO_GRATIS}</p>
+        {data.tipoEntrega==='MOTOMENSAJERIA' && <div className="bg-amber-50 border border-amber-200 rounded-xl p-4 space-y-3 text-sm text-amber-900">
+          <p className="font-semibold">Importante sobre la distancia</p><p>{AVISO_MOTO}</p>
+          {correoBonificado(subtotal) && <p className="font-semibold">Tu compra ya tiene correo gratis: podés elegir esa opción para evitar el costo de la moto.</p>}
+          <label className="flex gap-3 items-start font-semibold"><input type="checkbox" checked={!!data.aceptaCostoMoto} onChange={e=>onChange({aceptaCostoMoto:e.target.checked})} className="mt-1 size-5 shrink-0 accent-[#4A5D45]"/> Entiendo que la moto tiene un costo aparte y que será acordado antes de la entrega.</label>
+        </div>}
       </div>
 
       {(data.tipoEntrega === 'ENVIO_DOMICILIO' || data.tipoEntrega === 'SUCURSAL_CORREO') && (
@@ -255,6 +266,7 @@ export default function ShippingOptions({ data, onChange, onNext, onBack }: Ship
         </div>
       )}
 
+      {Object.keys(errors).length>0 && <ul role="alert" className="text-sm text-red-800 bg-red-50 rounded-xl p-3 list-disc pl-6">{Object.entries(errors).map(([key,error])=><li key={key}>{({direccion:"Dirección",localidad:"Localidad",provincia:"Provincia",codigoPostal:"Código postal",sucursalCorreo:"Sucursal",moto:"Motomensajería"} as Record<string,string>)[key]}: {error}</li>)}</ul>}
       <div className="flex flex-col sm:flex-row gap-4 pt-6">
         <Button variant="ghost" onClick={onBack} className="text-[#A3B18A] font-bold uppercase text-[10px] tracking-widest">
           ← Volver

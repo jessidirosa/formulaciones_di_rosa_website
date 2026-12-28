@@ -17,6 +17,7 @@ export default function CategoriesMenu({
 }) {
     const { user } = useUser() // ✅ Obtenemos el usuario
     const scrollRef = useRef<HTMLDivElement>(null)
+    const [listOpen, setListOpen] = useState(false)
     const [showLeftArrow, setShowLeftArrow] = useState(false)
     const [showRightArrow, setShowRightArrow] = useState(true)
 
@@ -60,13 +61,15 @@ export default function CategoriesMenu({
                 <span className="text-[9px] uppercase tracking-[0.2em] font-bold text-[#A3B18A]">
                     {isProfesional ? "Panel de Especialista" : "Especialidades"}
                 </span>
+                <button type="button" className="ml-auto md:hidden text-sm font-semibold text-[#4A5D45] min-h-9 underline" aria-expanded={listOpen} onClick={()=>setListOpen(v=>!v)}>{listOpen ? "Cerrar categorías" : "Ver categorías"}</button>
             </div>
+            {listOpen && <div className="md:hidden grid grid-cols-2 gap-1 max-h-64 overflow-y-auto pb-3">{[{nombre:"Todas",slug:"todos"},...categorias].map(cat=><button key={cat.slug} type="button" aria-pressed={categoriaActual===cat.slug} className="text-left text-sm border rounded-lg min-h-10 px-2 py-1 text-[#4A5D45]" onClick={()=>{onCategoria(cat.slug);setListOpen(false)}}>{cat.nombre}</button>)}</div>}
 
             <div className="relative max-w-full px-1">
                 {showLeftArrow && (
                     <button
-                        onClick={() => scroll("left")}
-                        className="absolute -left-2 top-1/2 -translate-y-1/2 z-30 bg-white border border-[#E9E9E0] p-2 rounded-full shadow-md text-[#4A5D45] hover:bg-[#4A5D45] hover:text-white transition-all hidden md:flex items-center justify-center"
+                        aria-label="Categorías anteriores" onClick={() => scroll("left")}
+                        className="absolute -left-2 top-1/2 -translate-y-1/2 z-30 bg-white border border-[#E9E9E0] p-2 rounded-full shadow-md text-[#4A5D45] hover:bg-[#4A5D45] hover:text-white transition-all flex items-center justify-center"
                     >
                         <ChevronLeft className="w-4 h-4" />
                     </button>
@@ -128,8 +131,8 @@ export default function CategoriesMenu({
 
                 {showRightArrow && (
                     <button
-                        onClick={() => scroll("right")}
-                        className="absolute -right-2 top-1/2 -translate-y-1/2 z-30 bg-white border border-[#E9E9E0] p-2 rounded-full shadow-md text-[#4A5D45] hover:bg-[#4A5D45] hover:text-white transition-all hidden md:flex items-center justify-center"
+                        aria-label="Más categorías" onClick={() => scroll("right")}
+                        className="absolute -right-2 top-1/2 -translate-y-1/2 z-30 bg-white border border-[#E9E9E0] p-2 rounded-full shadow-md text-[#4A5D45] hover:bg-[#4A5D45] hover:text-white transition-all flex items-center justify-center"
                     >
                         <ChevronRight className="w-4 h-4" />
                     </button>

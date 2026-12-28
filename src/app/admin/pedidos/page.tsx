@@ -33,6 +33,8 @@ import { obtenerResumenCapacidad, formatearFechaArgentina } from "@/lib/capacity
 import BotonSaltoSemana from "@/components/admin/BotonSaltoSemana"
 import EditarPedidoModal from "@/components/admin/EditarPedidoModal"
 import CrearPedidoModal from "@/components/admin/CrearPedidoModal"
+import {etiquetasClientesPorPedido} from "@/lib/etiquetas-cliente"
+import EtiquetasClienteVisibles from "@/components/admin/produccion/EtiquetasClienteVisibles"
 import EtiquetasPedido from "@/components/admin/produccion/EtiquetasPedido"
 import NotasInternasPedido from "@/components/admin/produccion/NotasInternasPedido"
 
@@ -198,7 +200,7 @@ export default async function PedidosPage({ searchParams }: PedidosPageProps) {
         skip: (pagina - 1) * PEDIDOS_POR_PAGINA,
         take: PEDIDOS_POR_PAGINA,
         select: {
-            id: true, numero: true, createdAt: true, estado: true,
+            id: true, userId:true, numero: true, createdAt: true, estado: true,
             estadoProduccion: { select: { estado: true } },
             metodoPago: true, metodoEnvio: true, tipoEntrega: true,
             total: true, subtotal: true, descuento: true, costoEnvio: true,
@@ -228,6 +230,7 @@ export default async function PedidosPage({ searchParams }: PedidosPageProps) {
     const paginas = Math.max(1, Math.ceil(totalPedidos / PEDIDOS_POR_PAGINA))
     const pagina = Math.min(paginaSolicitada, paginas)
     const pedidos = primeraPagina ?? await cargarPedidos(pagina)
+    const etiquetasCliente = await etiquetasClientesPorPedido(pedidos)
 
     // Como antes, si hay algún pedido sin ver en el filtro completo, marcamos los no vistos.
     if (resumen._count.adminSeenAt < totalPedidos) {
@@ -374,6 +377,7 @@ export default async function PedidosPage({ searchParams }: PedidosPageProps) {
                                         <TableRow className="border-t-2 border-gray-100 hover:bg-white">
                                             <TableCell className="font-bold text-[#4A5D45]">
                                                 {pedido.numero}
+                                                <EtiquetasClienteVisibles etiquetas={etiquetasCliente.get(pedido.id)} />
                                                 <div className="text-[10px] text-gray-400 font-normal md:hidden">
                                                     {new Date(pedido.createdAt).toLocaleDateString("es-AR")}
                                                 </div>

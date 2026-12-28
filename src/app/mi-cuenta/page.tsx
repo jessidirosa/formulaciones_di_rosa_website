@@ -9,6 +9,7 @@ import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Badge } from '@/components/ui/badge'
 import { Separator } from '@/components/ui/separator'
+import { Dialog, DialogContent, DialogTitle, DialogDescription } from '@/components/ui/dialog'
 import { Input } from '@/components/ui/input'
 import { useCart } from "@/contexts/CartContext"
 import {
@@ -59,6 +60,8 @@ export default function MiCuentaPage() {
     newPassword: ''
   })
   const [isSaving, setIsSaving] = useState(false)
+  const [profileError,setProfileError]=useState('')
+  const [profileSaved,setProfileSaved]=useState(false)
 
   useEffect(() => {
     if (!isLoading && !isAuthenticated) {
@@ -69,16 +72,9 @@ export default function MiCuentaPage() {
   useEffect(() => {
     if (isAuthenticated && user) {
       fetchPedidos()
-      setEditForm({
-        nombre: user.nombre || '',
-        apellido: user.apellido || '',
-        email: user.email || '',
-        telefono: user.telefono || '',
-        currentPassword: '',
-        newPassword: ''
-      })
+
     }
-  }, [isAuthenticated, user])
+  }, [isAuthenticated, user?.id])
 
   useEffect(() => {
     if (isAuthenticated && refreshUser) {
@@ -162,34 +158,24 @@ export default function MiCuentaPage() {
     }
   };
 
+  const openProfile = () => {
+    if(!user)return
+    setEditForm({nombre:user.nombre||'',apellido:user.apellido||'',email:user.email||'',telefono:user.telefono||'',currentPassword:'',newPassword:''})
+    setProfileError('');setProfileSaved(false);setIsEditModalOpen(true)
+  }
   const handleUpdateProfile = async (e: React.FormEvent) => {
     e.preventDefault()
-    setIsSaving(true)
+    if(isSaving)return
+    setIsSaving(true);setProfileError('')
     try {
-      const response = await fetch('/api/auth/me', {
-        method: 'PATCH',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(editForm)
-      })
-      const data = await response.json()
-      if (response.ok) {
-        toast.success("Perfil actualizado correctamente")
-        if (editForm.email !== user?.email) {
-          toast.info("Iniciá sesión nuevamente.")
-          setTimeout(() => handleLogout(), 2000)
-          return
-        }
-        if (refreshUser) await refreshUser()
-        setIsEditModalOpen(false)
-        setEditForm(prev => ({ ...prev, currentPassword: '', newPassword: '' }))
-      } else {
-        toast.error(data.error || "Error al actualizar")
-      }
-    } catch (error) {
-      toast.error("Error de conexión")
-    } finally {
-      setIsSaving(false)
-    }
+      const response=await fetch('/api/auth/me',{method:'PATCH',headers:{'Content-Type':'application/json'},body:JSON.stringify(editForm)})
+      const data=await response.json()
+      if(!response.ok){setProfileError(data.error||'No se pudieron guardar los datos.');return}
+      setIsEditModalOpen(false);setProfileSaved(true)
+      if(data.user.email!==user?.email){await logout();router.push('/mi-cuenta/login');return}
+      await refreshUser()
+    }catch{setProfileError('Error de conexión. Intentá nuevamente.')}
+    finally{setIsSaving(false)}
   }
 
   const handleLogout = async () => {
@@ -226,7 +212,7 @@ export default function MiCuentaPage() {
   if (!isAuthenticated || !user) return null
 
   return (
-    <div className="min-h-screen bg-[#F5F5F0] py-12 text-left">
+    <div className="min-h-screen bg-[#F5F5F0] py-6 sm:py-12 text-left">
       <div className="container mx-auto px-4 max-w-6xl">
         <div className="flex flex-col md:flex-row md:items-end justify-between mb-10 border-l-4 border-[#4A5D45] pl-6 gap-4">
           <div>
@@ -238,7 +224,7 @@ export default function MiCuentaPage() {
           )}
         </div>
 
-        <div className="grid grid-cols-1 lg:grid-cols-3 gap-8">
+        <div className="grid grid-cols-1 lg:grid-cols-3 gap-5 lg:gap-8 min-w-0">
           <div className="space-y-6">
             <Card className="border-none shadow-md rounded-2xl overflow-hidden">
               <CardHeader className="bg-white border-b border-[#F5F5F0]">
@@ -262,11 +248,12 @@ export default function MiCuentaPage() {
                   </div>
                 )}
                 <div><p className="text-[10px] uppercase tracking-widest text-[#A3B18A] font-bold">Nombre</p><p className="font-semibold text-[#3A4031]">{user.nombre} {user.apellido}</p></div>
-                <div><p className="text-[10px] uppercase tracking-widest text-[#A3B18A] font-bold">Email</p><p className="font-semibold text-[#3A4031]">{user.email}</p></div>
+                <div><p className="text-[10px] uppercase tracking-widest text-[#A3B18A] font-bold">Email</p><p className="font-semibold text-[#3A4031] break-all">{user.email}</p></div>
                 <div><p className="text-[10px] uppercase tracking-widest text-[#A3B18A] font-bold">Teléfono</p><p className="font-semibold text-[#3A4031]">{user.telefono || "No registrado"}</p></div>
+                {profileSaved && <p role="status" className="rounded-lg p-2 bg-green-50 text-green-800 text-sm">Datos guardados correctamente.</p>}
                 <Separator className="bg-[#F5F5F0]" />
                 <div className="space-y-2">
-                  <Button variant="ghost" className="w-full text-[#4A5D45] text-xs font-bold uppercase" onClick={() => setIsEditModalOpen(true)}><Pencil className="h-3 w-3 mr-2" />Editar mis datos</Button>
+                  <Button variant="ghost" className="w-full text-[#4A5D45] text-xs font-bold uppercase" onClick={openProfile}><Pencil className="h-3 w-3 mr-2" />Editar mis datos</Button>
                   <Button variant="ghost" className="w-full text-red-400 text-xs" onClick={handleLogout}><LogOut className="h-4 w-4 mr-2" />Cerrar Sesión</Button>
                 </div>
               </CardContent>
@@ -281,12 +268,12 @@ export default function MiCuentaPage() {
             </div>
           </div>
 
-          <div className="lg:col-span-2 space-y-6">
+          <div className="lg:col-span-2 space-y-6 min-w-0">
             <Card className="border-none shadow-md rounded-2xl">
               <CardHeader className="bg-white border-b border-[#F5F5F0]">
                 <CardTitle className="flex items-center gap-2 text-[#4A5D45] text-lg"><Package className="h-5 w-5" />Historial de Pedidos</CardTitle>
               </CardHeader>
-              <CardContent className="p-6">
+              <CardContent className="p-3 sm:p-6">
                 {pedidosLoading ? (
                   <div className="space-y-4">{[...Array(3)].map((_, i) => <div key={i} className="h-24 bg-[#F5F5F0] animate-pulse rounded-xl" />)}</div>
                 ) : pedidos.length === 0 ? (
@@ -294,17 +281,17 @@ export default function MiCuentaPage() {
                 ) : (
                   <div className="space-y-4">
                     {pedidos.map((pedido) => (
-                      <div key={pedido.id} className="p-5 border border-[#E9E9E0] rounded-2xl hover:border-[#A3B18A] transition-all">
+                      <div key={pedido.id} className="p-3 sm:p-5 border border-[#E9E9E0] rounded-2xl hover:border-[#A3B18A] transition-all">
                         <div className="flex flex-col md:flex-row justify-between md:items-center gap-4 text-left">
                           <div className="space-y-1">
-                            <div className="flex items-center gap-2">
+                            <div className="flex flex-wrap items-center gap-2">
                               <span className="font-bold text-[#3A4031]">#{pedido.numero}</span>
                               {getEstadoBadge(pedido.estado)}
                             </div>
                             <p className="text-xs text-[#5B6350]">{formatDate(pedido.fechaCreacion)}</p>
                           </div>
-                          <div className="flex items-center gap-3">
-                            <div className="text-right mr-4 text-left">
+                          <div className="flex flex-wrap items-center gap-2">
+                            <div className="text-left mr-1">
                               <p className="text-[10px] text-[#A3B18A] font-bold uppercase">Total</p>
                               <p className="font-bold text-[#4A5D45]">{formatPrice(pedido.total)}</p>
                             </div>
@@ -341,50 +328,31 @@ export default function MiCuentaPage() {
           </div>
         </div>
 
-        {isEditModalOpen && (
-          <div className="fixed inset-0 bg-[#3A4031]/60 backdrop-blur-sm flex items-center justify-center z-50 p-4">
-            <Card className="w-full max-w-md rounded-3xl shadow-2xl bg-white overflow-hidden text-left">
-              <div className="p-6 border-b border-[#F5F5F0] flex justify-between items-center">
-                <h3 className="font-bold text-[#3A4031] uppercase tracking-widest text-sm">Editar mis datos</h3>
-                <button onClick={() => setIsEditModalOpen(false)}><X className="h-5 w-5 text-[#A3B18A]" /></button>
+        <Dialog open={isEditModalOpen} onOpenChange={open=>{if(!isSaving)setIsEditModalOpen(open)}}>
+          <DialogContent className="z-[120] max-w-[calc(100%-1rem)] sm:max-w-md max-h-[calc(100dvh-1rem)] overflow-y-auto rounded-2xl p-4 sm:p-6 text-left">
+            <DialogTitle className="pr-8 text-xl text-[#3A4031]">Editar mis datos</DialogTitle>
+            <DialogDescription>Podés modificar tus datos sin cambiar la contraseña.</DialogDescription>
+            <form onSubmit={handleUpdateProfile} className="space-y-4">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                {(['nombre','apellido'] as const).map(field=><label key={field} className="space-y-1 block text-sm font-semibold capitalize">{field}<Input value={editForm[field]} onChange={e=>setEditForm(p=>({...p,[field]:e.target.value}))} required autoComplete={field==='nombre'?'given-name':'family-name'}/></label>)}
               </div>
-              <form onSubmit={handleUpdateProfile}>
-                <CardContent className="p-8 space-y-4 overflow-y-auto max-h-[70vh]">
-                  <div className="grid grid-cols-2 gap-4">
-                    <div className="space-y-1">
-                      <label className="text-[10px] font-bold uppercase text-[#A3B18A]">Nombre</label>
-                      <Input value={editForm.nombre} onChange={e => setEditForm({ ...editForm, nombre: e.target.value })} className="rounded-xl bg-[#F9F9F7]" required />
-                    </div>
-                    <div className="space-y-1">
-                      <label className="text-[10px] font-bold uppercase text-[#A3B18A]">Apellido</label>
-                      <Input value={editForm.apellido} onChange={e => setEditForm({ ...editForm, apellido: e.target.value })} className="rounded-xl bg-[#F9F9F7]" required />
-                    </div>
-                  </div>
-                  <div className="space-y-1">
-                    <label className="text-[10px] font-bold uppercase text-[#A3B18A]">Email</label>
-                    <Input value={editForm.email} onChange={e => setEditForm({ ...editForm, email: e.target.value })} className="rounded-xl bg-[#F9F9F7]" required />
-                  </div>
-                  <div className="space-y-1">
-                    <label className="text-[10px] font-bold uppercase text-[#A3B18A]">Teléfono</label>
-                    <Input value={editForm.telefono} onChange={e => setEditForm({ ...editForm, telefono: e.target.value })} className="rounded-xl bg-[#F9F9F7]" />
-                  </div>
-                  <Separator />
-                  <div className="p-4 bg-[#F9F9F7] rounded-2xl space-y-4 border border-[#E9E9E0]">
-                    <p className="text-[10px] font-bold uppercase text-[#4A5D45] flex items-center gap-2"><Lock className="w-3 h-3" /> Cambio de Contraseña</p>
-                    <Input type="password" value={editForm.currentPassword} onChange={e => setEditForm({ ...editForm, currentPassword: e.target.value })} placeholder="Contraseña Actual" className="rounded-xl bg-white" />
-                    <Input type="password" value={editForm.newPassword} onChange={e => setEditForm({ ...editForm, newPassword: e.target.value })} placeholder="Nueva Contraseña" className="rounded-xl bg-white" />
-                  </div>
-                </CardContent>
-                <div className="p-8 pt-0 flex gap-3">
-                  <Button type="button" variant="ghost" className="flex-1 rounded-xl text-xs uppercase font-bold" onClick={() => setIsEditModalOpen(false)}>Cancelar</Button>
-                  <Button type="submit" className="flex-1 bg-[#4A5D45] text-white rounded-xl h-12 text-xs uppercase font-bold" disabled={isSaving}>
-                    {isSaving ? <Loader2 className="h-4 w-4 animate-spin" /> : "Guardar"}
-                  </Button>
+              <label className="space-y-1 block text-sm font-semibold">Email<Input type="email" value={editForm.email} onChange={e=>setEditForm(p=>({...p,email:e.target.value}))} autoComplete="email" required/></label>
+              <label className="space-y-1 block text-sm font-semibold">Teléfono<Input type="tel" value={editForm.telefono} onChange={e=>setEditForm(p=>({...p,telefono:e.target.value}))} autoComplete="tel"/></label>
+              <details className="p-3 bg-[#F9F9F7] border rounded-xl">
+                <summary className="text-sm font-semibold text-[#4A5D45] cursor-pointer">Cambiar contraseña (opcional)</summary>
+                <div className="space-y-3 mt-3">
+                  <label className="block text-sm">Contraseña actual<Input type="password" autoComplete="current-password" value={editForm.currentPassword} onChange={e=>setEditForm(p=>({...p,currentPassword:e.target.value}))}/></label>
+                  <label className="block text-sm">Nueva contraseña<Input type="password" autoComplete="new-password" value={editForm.newPassword} onChange={e=>setEditForm(p=>({...p,newPassword:e.target.value}))}/></label>
                 </div>
-              </form>
-            </Card>
-          </div>
-        )}
+              </details>
+              {profileError && <p role="alert" className="text-sm p-3 rounded-lg bg-red-50 text-red-800">{profileError}</p>}
+              <div className="flex gap-2 sticky bottom-0 bg-white py-2">
+                <Button type="button" variant="outline" disabled={isSaving} className="flex-1" onClick={()=>setIsEditModalOpen(false)}>Cancelar</Button>
+                <Button type="submit" disabled={isSaving} className="flex-1 h-11 bg-[#4A5D45] text-white">{isSaving?'Guardando…':'Guardar cambios'}</Button>
+              </div>
+            </form>
+          </DialogContent>
+        </Dialog>
       </div>
     </div>
   )
@@ -395,7 +363,7 @@ function LoadingSkeleton() {
     <div className="min-h-screen bg-[#F5F5F0] py-16 text-left">
       <div className="container mx-auto px-4 max-w-6xl space-y-8 animate-pulse">
         <div className="h-10 bg-[#E9E9E0] rounded w-1/3" />
-        <div className="grid grid-cols-1 lg:grid-cols-3 gap-8">
+        <div className="grid grid-cols-1 lg:grid-cols-3 gap-5 lg:gap-8 min-w-0">
           <div className="h-64 bg-white rounded-2xl" />
           <div className="lg:col-span-2 h-64 bg-white rounded-2xl" />
         </div>

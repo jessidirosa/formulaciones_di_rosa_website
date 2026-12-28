@@ -11,6 +11,8 @@ import { Separator } from '@/components/ui/separator'
 import { Badge } from '@/components/ui/badge'
 import CartItem from '@/components/carrito/CartItem'
 import CartSummary from '@/components/carrito/CartSummary'
+import CheckoutProgress from '@/components/checkout/CheckoutProgress'
+import { AVISO_CORREO_GRATIS } from '@/lib/shipping/policy'
 import EstimatedDate from '@/components/carrito/EstimatedDate'
 import {
   Dialog,
@@ -92,12 +94,12 @@ export default function CarritoPage() {
   }
 
   return (
-    <div className="min-h-screen bg-[#F5F5F0] py-12">
+    <div className="min-h-screen bg-[#F5F5F0] py-5 sm:py-12">
       <div className="container mx-auto px-4">
         {/* Cabecera con botón Vaciar */}
-        <div className="mb-10 border-l-4 border-[#4A5D45] pl-6 flex justify-between items-end">
+        <div className="mb-4 border-l-4 border-[#4A5D45] pl-3 sm:pl-6 flex flex-wrap gap-2 justify-between items-center">
           <div className="text-left">
-            <h1 className="text-3xl md:text-4xl font-bold text-[#3A4031] mb-2">Tu Selección Magistral</h1>
+            <h1 className="text-3xl md:text-4xl font-bold text-[#3A4031] mb-2">Tu carrito</h1>
             <p className="text-[#5B6350] font-medium italic">{state.cantidadItems} productos listos</p>
           </div>
 
@@ -112,7 +114,12 @@ export default function CarritoPage() {
           </Button>
         </div>
 
-        <div className="grid grid-cols-1 lg:grid-cols-3 gap-10">
+        <CheckoutProgress step={0}/>
+        <div className="lg:hidden bg-white border rounded-xl p-4 mb-4 flex flex-wrap items-center justify-between gap-2">
+          <div><p className="text-xs text-[#5B6350]">Subtotal de productos</p><strong className="text-xl text-[#3A4031]">{state.total.toLocaleString('es-AR',{style:'currency',currency:'ARS',maximumFractionDigits:0})}</strong></div>
+          <Button onClick={()=>isAuthenticated?router.push('/checkout'):setShowGuestModal(true)} className="w-full bg-[#4A5D45] text-white h-12 font-bold">Continuar con la compra <ArrowRight size={17}/></Button>
+        </div>
+        <div className="grid grid-cols-1 lg:grid-cols-3 gap-5 lg:gap-10">
           <div className="lg:col-span-2 space-y-6">
             <Card className="border-none shadow-sm bg-white overflow-hidden rounded-2xl">
               <CardHeader className="bg-[#F9F9F7] border-b border-[#E9E9E0]">
@@ -124,7 +131,7 @@ export default function CarritoPage() {
               <CardContent className="p-0 text-left">
                 <div className="divide-y divide-[#F5F5F0]">
                   {state.items.map((item) => (
-                    <div key={item.producto.id} className="p-6 hover:bg-[#F9F9F7] transition-colors"><CartItem item={item} /></div>
+                    <div key={JSON.stringify([item.producto.id,item.producto.notasPersonalizadas])} className="p-3 sm:p-6 hover:bg-[#F9F9F7] transition-colors"><CartItem item={item} /></div>
                   ))}
                 </div>
               </CardContent>
@@ -148,24 +155,9 @@ export default function CarritoPage() {
                 <CartSummary subtotal={state.total} cantidadItems={state.cantidadItems} />
                 <Separator className="my-6 bg-[#F5F5F0]" />
                 <div className="space-y-4">
-                  {isAuthenticated ? (
-                    <div className="space-y-4">
-                      <div className="p-3 bg-[#F9F9F7] rounded-lg border border-[#E9E9E0] flex items-center gap-3">
-                        <div className="w-8 h-8 bg-[#A3B18A] rounded-full flex items-center justify-center text-white text-xs font-bold">{user?.nombre?.charAt(0)}</div>
-                        <p className="text-xs text-[#5B6350] text-left">Comprando como <span className="font-bold text-[#3A4031]">{user?.nombre} {user?.apellido}</span></p>
-                      </div>
-                      <Link href="/checkout" className="block"><Button className="w-full bg-[#4A5D45] hover:bg-[#3D4C39] text-[#F5F5F0] h-14 rounded-xl font-bold text-lg shadow-lg">Continuar con la Compra <ArrowRight className="h-5 w-5 ml-2" /></Button></Link>
-                    </div>
-                  ) : (
-                    <div className="space-y-4">
-                      <Link href="/mi-cuenta/login" className="block"><Button className="w-full bg-[#4A5D45] hover:bg-[#3D4C39] text-[#F5F5F0] h-12 rounded-xl font-bold">Iniciar Sesión para Comprar</Button></Link>
-                      <div className="relative py-2">
-                        <div className="absolute inset-0 flex items-center"><span className="w-full border-t border-[#E9E9E0]"></span></div>
-                        <div className="relative flex justify-center text-xs uppercase"><span className="bg-white px-2 text-[#A3B18A] font-bold">o también</span></div>
-                      </div>
-                      <Button variant="outline" onClick={() => setShowGuestModal(true)} className="w-full border-[#D6D6C2] text-[#5B6350] hover:bg-[#F9F9F7] h-12 rounded-xl font-bold">Continuar como Invitado <ArrowRight className="h-4 w-4 ml-2" /></Button>
-                    </div>
-                  )}
+                  <Button onClick={()=>isAuthenticated?router.push('/checkout'):setShowGuestModal(true)} className="w-full bg-[#4A5D45] hover:bg-[#3D4C39] text-white h-14 rounded-xl font-bold text-base">Continuar con la compra <ArrowRight size={18}/></Button>
+                  {isAuthenticated && <p className="text-sm text-[#5B6350]">Comprando como {user?.nombre} {user?.apellido}</p>}
+
                 </div>
               </div>
             </div>
@@ -186,7 +178,7 @@ export default function CarritoPage() {
                 <div className="bg-[#4A5D45] p-2 rounded-lg"><Truck className="w-5 h-5 text-white" /></div>
                 <div>
                   <p className="font-bold text-[#3A4031] text-sm uppercase tracking-tight">Envío sin cargo</p>
-                  <p className="text-xs text-[#5B6350]">Bonificado en compras superiores a <span className="font-bold text-[#4A5D45]">$200.000</span></p>
+                  <p className="text-xs text-[#5B6350]">{AVISO_CORREO_GRATIS}</p>
                 </div>
               </div>
             </div>
@@ -195,16 +187,17 @@ export default function CarritoPage() {
       </div>
 
       <Dialog open={showGuestModal} onOpenChange={setShowGuestModal}>
-        <DialogContent className="max-w-md rounded-[2.5rem] border-none p-0 overflow-hidden bg-white shadow-2xl">
+        <DialogContent className="z-[120] max-w-md rounded-2xl border-none p-0 max-h-[calc(100dvh-1rem)] overflow-y-auto bg-white shadow-2xl">
           <div className="p-8 text-center">
             <div className="flex justify-center mb-6"><div className="bg-[#F9F9F7] p-4 rounded-full border border-[#E9E9E0]"><AlertCircle className="w-10 h-10 text-[#A3B18A]" /></div></div>
             <DialogHeader className="space-y-3">
-              <DialogTitle className="text-2xl font-serif font-bold text-[#3A4031] text-center">¿Comprar como invitado?</DialogTitle>
-              <DialogDescription className="text-[#5B6350] text-sm leading-relaxed text-center">Al comprar sin cuenta, no podrás realizar el <b>seguimiento online</b> de tu fórmula ni ver el historial de tus pedidos magistrales.</DialogDescription>
+              <DialogTitle className="text-2xl font-serif font-bold text-[#3A4031] text-center">¿Cómo querés continuar?</DialogTitle>
+              <DialogDescription className="text-[#5B6350] text-sm leading-relaxed text-center">Podés ingresar a tu cuenta o comprar sin registrarte. En ambos casos recibirás la confirmación y el enlace de seguimiento por correo.</DialogDescription>
             </DialogHeader>
             <div className="mt-8 flex flex-col gap-3">
-              <Button onClick={() => router.push('/mi-cuenta/register')} className="w-full bg-[#4A5D45] hover:bg-[#3D4C39] text-white h-14 rounded-2xl font-bold uppercase tracking-widest text-[10px] shadow-lg flex items-center justify-center gap-2"><UserPlus className="w-4 h-4" /> Crear mi cuenta ahora</Button>
-              <Button variant="ghost" onClick={() => router.push('/checkout')} className="w-full text-[#A3B18A] hover:text-[#4A5D45] text-[10px] uppercase font-bold h-10 flex items-center justify-center gap-2"><Ghost className="w-4 h-4" /> Correré el riesgo, continuar como invitado</Button>
+              <Button onClick={() => router.push('/checkout')} className="w-full bg-[#4A5D45] text-white h-12 font-bold rounded-xl">Continuar como invitado <ArrowRight size={17}/></Button>
+              <Link href="/mi-cuenta/login?volver=/checkout" className="text-[#4A5D45] font-semibold border rounded-xl p-3">Iniciar sesión</Link>
+              <Link href="/mi-cuenta/registro?volver=/checkout" className="text-[#4A5D45] font-semibold p-2 underline">Crear mi cuenta</Link>
             </div>
           </div>
         </DialogContent>

@@ -81,6 +81,7 @@ model User {
   pedidos Pedido[]
   preparaciones PreparacionItem[]
   asignacionesProduccion AsignacionProduccion[]
+  etiquetasCliente ClienteEtiqueta[]
 }
 
 model Pedido {
@@ -276,4 +277,22 @@ model EstadoProduccion {
   pedido Pedido @relation(fields: [pedidoId], references: [id], onDelete: Cascade)
 
   @@index([estado])
+}
+
+
+// Persistent internal tag catalog; removing an assignment does not delete the tag.
+model EtiquetaCliente {
+  clave String @id
+  texto String
+  clientes ClienteEtiqueta[]
+}
+
+model ClienteEtiqueta {
+  userId Int
+  clave String
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  etiqueta EtiquetaCliente @relation(fields: [clave], references: [clave], onDelete: Cascade)
+
+  @@id([userId, clave])
+  @@index([clave])
 }

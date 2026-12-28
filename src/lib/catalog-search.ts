@@ -1,3 +1,5 @@
+import { precioMostrado } from "./product-purchase"
+
 /** Mantiene la relevancia histórica de la tienda sin recorrer los resultados por cada producto. */
 type ProductoBuscable = {
   nombre: string
@@ -67,7 +69,7 @@ export type ProductoCatalogo = {
 }
 
 /** Aplica los mismos filtros y criterios de orden del servidor sobre las fichas precargadas. */
-export function filtrarCatalogo<T extends ProductoBuscable & { precio: number; creadoEn: Date }>(
+export function filtrarCatalogo<T extends ProductoBuscable & { precio: number; creadoEn: Date; presentaciones?: { precio: number; stock?: number }[] }>(
   productos: T[],
   { categoria, busqueda, orden }: { categoria?: string; busqueda?: string; orden?: string },
   userTags?: string | null,
@@ -79,8 +81,8 @@ export function filtrarCatalogo<T extends ProductoBuscable & { precio: number; c
 
   // No mutar la lista original: conserva el orden recomendado al quitar filtros.
   switch (orden) {
-    case 'precio-asc': return [...resultados].sort((a, b) => a.precio - b.precio)
-    case 'precio-desc': return [...resultados].sort((a, b) => b.precio - a.precio)
+    case 'precio-asc': return [...resultados].sort((a, b) => precioMostrado(a) - precioMostrado(b))
+    case 'precio-desc': return [...resultados].sort((a, b) => precioMostrado(b) - precioMostrado(a))
     case 'nombre': return [...resultados].sort((a, b) => a.nombre.localeCompare(b.nombre))
     case 'nuevo': return [...resultados].sort((a, b) => b.creadoEn.getTime() - a.creadoEn.getTime())
     default: return resultados

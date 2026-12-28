@@ -1,3 +1,4 @@
+import { AVISO_MOTO, correoBonificado, COSTO_DOMICILIO, COSTO_SUCURSAL } from "@/lib/shipping/policy"
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Separator } from '@/components/ui/separator'
 import { Badge } from '@/components/ui/badge'
@@ -36,7 +37,7 @@ export default function OrderSummary({
       case 'RETIRO_LOCAL':
         return { label: 'Retiro', icon: <Store className="w-3.5 h-3.5" />, note: 'Coordinaremos vía WhatsApp el horario de retiro en nuestras oficinas.' }
       case 'MOTOMENSAJERIA':
-        return { label: 'Moto Mensajería', icon: <Bike className="w-3.5 h-3.5" />, note: 'Envío rápido a coordinar. El costo se abona al recibir el pedido.' }
+        return { label: 'Moto Mensajería', icon: <Bike className="w-3.5 h-3.5" />, note: AVISO_MOTO }
       case 'SUCURSAL_CORREO':
         return { label: 'Retiro en Sucursal', icon: <MapPin className="w-3.5 h-3.5" />, note: 'El paquete será enviado a la sucursal de correo seleccionada.' }
       case 'ENVIO_DOMICILIO':
@@ -62,7 +63,7 @@ export default function OrderSummary({
         {/* Lista de productos compacta */}
         <div className="space-y-4 max-h-[280px] overflow-y-auto no-scrollbar pr-1">
           {items.map((item) => (
-            <div key={item.producto.id} className="flex gap-4 group">
+            <div key={JSON.stringify([item.producto.id,item.producto.notasPersonalizadas])} className="flex gap-4 group">
               <div className="relative w-14 h-14 flex-shrink-0">
                 <img
                   src={item.producto.imagen}
@@ -110,13 +111,13 @@ export default function OrderSummary({
             </span>
             <div className="text-right">
               {tipoEntrega === 'MOTOMENSAJERIA' ? (
-                <span className="text-[#4A5D45] font-bold uppercase text-[10px]">A Coordinar</span>
+                <span className="text-[#4A5D45] font-bold uppercase text-[10px]">Costo aparte · a coordinar</span>
               ) : costoEnvio === 0 ? (
                 <div>
                   <span className="text-[#4A5D45] font-bold uppercase text-[10px]">Sin Cargo</span>
-                  {tipoEntrega === 'ENVIO_DOMICILIO' && subtotal >= 200000 && (
+                  {(tipoEntrega === 'ENVIO_DOMICILIO' || tipoEntrega === 'SUCURSAL_CORREO') && correoBonificado(subtotal) && (
                     <div className="text-[9px] text-[#A3B18A] line-through font-bold leading-none">
-                      {formatPrice(10000)}
+                      {formatPrice(tipoEntrega==="ENVIO_DOMICILIO"?COSTO_DOMICILIO:COSTO_SUCURSAL)}
                     </div>
                   )}
                 </div>
@@ -136,9 +137,9 @@ export default function OrderSummary({
 
         <Separator className="bg-[#F5F5F0]" />
 
-        {/* Total Final */}
+        {/* {tipoEntrega === "MOTOMENSAJERIA" ? "Total a abonar ahora" : "Total final"} */}
         <div className="flex justify-between items-baseline pt-2">
-          <span className="text-sm font-bold text-[#3A4031] uppercase tracking-[0.2em]">Total Final</span>
+          <span className="text-sm font-bold text-[#3A4031] uppercase tracking-[0.2em]">{tipoEntrega === "MOTOMENSAJERIA" ? "Total a abonar ahora" : "Total final"}</span>
           <div className="text-right">
             <span className="text-3xl font-serif font-bold text-[#4A5D45]">
               {formatPrice(total)}

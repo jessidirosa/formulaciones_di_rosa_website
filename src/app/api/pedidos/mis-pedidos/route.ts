@@ -9,7 +9,8 @@ export async function GET(_req: NextRequest) {
         // 1) Obtener sesión actual
         const session = await getServerSession(authOptions)
 
-        if (!session?.user?.email) {
+        const id=Number((session?.user as {id?:string}|undefined)?.id)
+        if (!Number.isSafeInteger(id)||id<=0) {
             return NextResponse.json(
                 { pedidos: [], error: "No autenticado" },
                 { status: 401 }
@@ -18,7 +19,7 @@ export async function GET(_req: NextRequest) {
 
         // 2) Buscar el usuario por email
         const user = await prisma.user.findUnique({
-            where: { email: session.user.email },
+            where: { id },
             select: { id: true },
         })
 

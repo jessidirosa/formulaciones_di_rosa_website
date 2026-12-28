@@ -1,6 +1,7 @@
 "use client"
 
-import { useState } from "react"
+import { useState, useEffect } from "react"
+import { destinoDespuesDeAcceso } from "@/lib/checkout-navigation"
 import { useRouter } from "next/navigation"
 import { signIn } from "next-auth/react"
 import { Card, CardHeader, CardTitle, CardContent } from "@/components/ui/card"
@@ -17,6 +18,8 @@ export default function RegistroPage() {
   const [password, setPassword] = useState("")
   const [error, setError] = useState("")
   const [loading, setLoading] = useState(false)
+  const [volver,setVolver] = useState<string|null>(null)
+  useEffect(()=>{setVolver(destinoDespuesDeAcceso(new URLSearchParams(window.location.search).get("volver")))},[])
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
@@ -47,13 +50,13 @@ export default function RegistroPage() {
       })
 
       if (loginResult?.error) {
-        router.push("/mi-cuenta/login")
+        router.push(volver ? `/mi-cuenta/login?volver=${volver}` : "/mi-cuenta/login")
         return
       }
 
       // ✅ CAMBIO CLAVE: Usamos window.location.href para forzar la lectura de la nueva sesión
       // Esto asegura que el estado de "logueado" impacte en toda la web al instante.
-      window.location.href = "/mi-cuenta"
+      window.location.href = destinoDespuesDeAcceso(new URLSearchParams(window.location.search).get("volver")) || "/mi-cuenta"
 
     } catch (err) {
       console.error(err)
@@ -114,7 +117,7 @@ export default function RegistroPage() {
               </Button>
 
               <div className="pt-6 border-t border-[#F5F5F0] text-center">
-                <p className="text-xs text-[#5B6350]">¿Ya tenés una cuenta? <Link href="/mi-cuenta/login" className="text-[#4A5D45] font-bold hover:underline ml-1">Iniciá sesión</Link></p>
+                <p className="text-xs text-[#5B6350]">¿Ya tenés una cuenta? <Link href={volver ? `/mi-cuenta/login?volver=${volver}` : "/mi-cuenta/login"} className="text-[#4A5D45] font-bold hover:underline ml-1">Iniciá sesión</Link></p>
               </div>
             </form>
           </CardContent>

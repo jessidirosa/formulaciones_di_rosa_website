@@ -6,6 +6,7 @@ import { authOptions } from "@/lib/auth"
 import prisma from "@/lib/prisma"
 import { enteroPositivo, filtroPedidosProduccion, nombreEquipo } from "@/lib/produccion"
 import { normalizarEtiqueta } from "@/lib/etiquetas-produccion"
+import {etiquetasClientesPorPedido} from "@/lib/etiquetas-cliente"
 import { generarPDFProduccion, MAX_PEDIDOS_PDF } from "@/lib/pdf-produccion"
 
 export const runtime = "nodejs"
@@ -26,7 +27,7 @@ export async function GET(req: Request) {
     try {
         const { where } = await filtroPedidosProduccion({ imprimir: true, pedidoId, search:q.get("q")??undefined, grupo:q.get("grupo")??undefined, etiqueta, responsable:r==="yo"?actor:r==="sin"?"sin":enteroPositivo(r) })
         const pedidos = await prisma.pedido.findMany({ where, take:MAX_PEDIDOS_PDF+1, orderBy:[{fechaEstimadaEnvio:{sort:"asc",nulls:"last"}},{createdAt:"asc"},{id:"asc"}],
-            select:{numero:true,nombreCliente:true,apellidoCliente:true,telefonoCliente:true,tipoEntrega:true,metodoEnvio:true,fechaEstimadaEnvio:true,notasCliente:true,
+            select:{id:true,userId:true,emailCliente:true,numero:true,nombreCliente:true,apellidoCliente:true,telefonoCliente:true,tipoEntrega:true,metodoEnvio:true,fechaEstimadaEnvio:true,notasCliente:true,
                 etiquetasProduccion:{select:{texto:true},orderBy:{clave:"asc"}},
                 asignacionProduccion:{select:{responsable:{select:{id:true,nombre:true,apellido:true}}}},
                 items:{orderBy:{id:"asc"},select:{nombreProducto:true,cantidad:true,notas:true,preparacion:{select:{pedidoItemId:true}}}},
@@ -35,7 +36,9 @@ export async function GET(req: Request) {
         if(!pedidos.length) return error("No hay pedidos para imprimir con estos filtros.",404)
         if(pedidos.length>MAX_PEDIDOS_PDF) return error("Hay más de 150 pedidos. Acotá los filtros y volvé a imprimir.",400)
         const fuentes = await Promise.all([readFile(path.join(process.cwd(),"public","fonts","DiRosa-print-regular.ttf")),readFile(path.join(process.cwd(),"public","fonts","DiRosa-print-bold.ttf"))])
+        const etiquetasCliente=await etiquetasClientesPorPedido(pedidos)
         const bytes = await generarPDFProduccion(pedidos.map(({asignacionProduccion,notasProduccion,...p})=>({...p,
+            etiquetasProduccion:[...p.etiquetasProduccion,...(etiquetasCliente.get(p.id)??[]).map(e=>({texto:"Cliente: "+e.texto}))],
             fechaEstimadaEnvio:p.fechaEstimadaEnvio?.toISOString()??null, responsable:asignacionProduccion?.responsable?nombreEquipo(asignacionProduccion.responsable):null,
             notasInternas:notasProduccion,items:p.items.map(({preparacion,...i})=>({...i,preparado:!!preparacion})),
         })),fuentes)

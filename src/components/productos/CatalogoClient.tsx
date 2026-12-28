@@ -2,6 +2,7 @@
 
 import { memo, useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from 'react'
 import { useRouter, useSearchParams } from 'next/navigation'
+import { ProductQuickViewProvider } from '@/components/productos/ProductQuickViewProvider'
 import ProductGrid from '@/components/productos/ProductGrid'
 import ProductFilters from '@/components/productos/ProductFilters'
 import { Separator } from '@/components/ui/separator'
@@ -141,7 +142,7 @@ export default function CatalogoClient({ productos, categorias, userTags }: Cata
 
   const onOrden = useCallback((valor: string) => {
     const next = new URLSearchParams(queryRef.current)
-    if (valor && valor !== 'todos') next.set('orden', valor)
+    if (valor && valor !== 'todos' && valor !== 'destacados') next.set('orden', valor)
     else next.delete('orden')
     cambiarQuery(next)
   }, [cambiarQuery])
@@ -173,7 +174,7 @@ export default function CatalogoClient({ productos, categorias, userTags }: Cata
   return (
     <div className="min-h-screen bg-[#F5F5F0] relative overflow-x-hidden">
       {/* Barra Sticky */}
-      <div className="sticky top-0 z-[100] bg-[#F5F5F0]/80 backdrop-blur-md border-b border-[#D6D6C2] py-2 w-full shadow-sm">
+      <div className="sticky top-0 z-30 bg-[#F5F5F0]/80 backdrop-blur-md border-b border-[#D6D6C2] py-2 w-full shadow-sm">
         <div className="w-full px-4 md:container md:mx-auto max-w-7xl">
           <CategoriesMenu categorias={categorias} categoriaActual={params.categoria} onCategoria={onCategoria} />
         </div>
@@ -220,6 +221,7 @@ export default function CatalogoClient({ productos, categorias, userTags }: Cata
 
         <Separator className="mb-10 bg-[#D6D6C2] w-full" />
 
+        <ProductQuickViewProvider>
         <CatalogResults
           productos={productos}
           categorias={categorias}
@@ -227,6 +229,7 @@ export default function CatalogoClient({ productos, categorias, userTags }: Cata
           query={deferredQuery}
           onCategoria={onCategoria}
         />
+        </ProductQuickViewProvider>
       </main>
     </div>
   )
@@ -252,7 +255,7 @@ const CatalogResults = memo(function CatalogResults({ productos, categorias, use
     }
     return lista
   }, [categorias, userTags])
-  const mostrarAgrupado = !params.busqueda && (!params.categoria || params.categoria === 'todos')
+  const mostrarAgrupado = (!params.orden || params.orden === "destacados") && !params.busqueda && (!params.categoria || params.categoria === 'todos')
 
   return (
         <>

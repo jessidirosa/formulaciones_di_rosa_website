@@ -5,7 +5,7 @@ import { useToast } from "@/components/ui/toaster"
 
 // Tipos
 export interface Producto {
-  id: string
+  id: string | number
   nombre: string
   slug: string
   precio: number
@@ -30,9 +30,9 @@ export interface CartState {
 type CartAction =
   | { type: 'ADD_ITEM'; payload: { producto: Producto; cantidad: number } }
   // ✅ Agregamos notas?: string aquí
-  | { type: 'REMOVE_ITEM'; payload: { productoId: string; notas?: string } }
+  | { type: 'REMOVE_ITEM'; payload: { productoId: string | number; notas?: string } }
   // ✅ Agregamos notas?: string aquí
-  | { type: 'UPDATE_QUANTITY'; payload: { productoId: string; cantidad: number; notas?: string } }
+  | { type: 'UPDATE_QUANTITY'; payload: { productoId: string | number; cantidad: number; notas?: string } }
   | { type: 'CLEAR_CART' }
   | { type: 'SET_ESTIMATED_DATE'; payload: { fecha: string | null } }
   | { type: 'LOAD_CART'; payload: CartState }
@@ -53,7 +53,7 @@ function cartReducer(state: CartState, action: CartAction): CartState {
 
       // ✅ Cambio clave: un item es "el mismo" solo si tiene el mismo ID Y las mismas NOTAS
       const existingItemIndex = state.items.findIndex(
-        item => item.producto.id === producto.id &&
+        item => String(item.producto.id) === String(producto.id) &&
           item.producto.notasPersonalizadas === producto.notasPersonalizadas
       )
 
@@ -95,7 +95,7 @@ function cartReducer(state: CartState, action: CartAction): CartState {
       // ✅ Ahora filtramos comparando ID y NOTAS
       // "Mantené todos los ítems EXCEPTO el que coincide en ID Y en las notas"
       const newItems = state.items.filter(
-        item => !(item.producto.id === productoId && item.producto.notasPersonalizadas === notas)
+        item => !(String(item.producto.id) === String(productoId) && item.producto.notasPersonalizadas === notas)
       );
 
       const newTotal = newItems.reduce((sum, item) => sum + item.subtotal, 0);
@@ -118,7 +118,7 @@ function cartReducer(state: CartState, action: CartAction): CartState {
 
       const newItems = state.items.map(item =>
         // ✅ Comparamos ID Y NOTAS para actualizar la cantidad del ítem correcto
-        item.producto.id === productoId && item.producto.notasPersonalizadas === notas
+        String(item.producto.id) === String(productoId) && item.producto.notasPersonalizadas === notas
           ? {
             ...item,
             cantidad,
@@ -165,9 +165,9 @@ function cartReducer(state: CartState, action: CartAction): CartState {
 const CartContext = createContext<{
   state: CartState
   addItem: (producto: Producto, cantidad?: number) => void
-  removeItem: (productoId: string, notas?: string) => void
+  removeItem: (productoId: string | number, notas?: string) => void
   // ✅ Agregamos notas?: string aquí abajo para que updateQuantity no falle
-  updateQuantity: (productoId: string, cantidad: number, notas?: string) => void
+  updateQuantity: (productoId: string | number, cantidad: number, notas?: string) => void
   clearCart: () => void
   setEstimatedDate: (fecha: string | null) => void
 } | null>(null)
@@ -239,11 +239,11 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
     showToast("Producto agregado al carrito 🛒")
   }
 
-  const removeItem = (productoId: string, notas?: string) => {
+  const removeItem = (productoId: string | number, notas?: string) => {
     dispatch({ type: 'REMOVE_ITEM', payload: { productoId, notas } })
   }
 
-  const updateQuantity = (productoId: string, cantidad: number, notas?: string) => {
+  const updateQuantity = (productoId: string | number, cantidad: number, notas?: string) => {
     dispatch({ type: 'UPDATE_QUANTITY', payload: { productoId, cantidad, notas } })
   }
 

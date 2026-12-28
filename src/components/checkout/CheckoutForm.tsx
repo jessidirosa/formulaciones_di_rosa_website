@@ -174,7 +174,7 @@ export default function CheckoutForm({ data, onChange, onNext }: CheckoutFormPro
       <div className="flex justify-end pt-4">
         <Button
           type="submit"
-          className="bg-[#4A5D45] hover:bg-[#3A4031] text-white px-10 h-14 rounded-2xl font-bold uppercase tracking-[0.15em] text-xs shadow-lg shadow-emerald-900/10 transition-all active:scale-[0.98]"
+          className="w-full sm:w-auto bg-[#4A5D45] hover:bg-[#3A4031] text-white px-3 sm:px-10 h-14 rounded-2xl font-bold uppercase tracking-[0.15em] text-xs shadow-lg shadow-emerald-900/10 transition-all active:scale-[0.98]"
         >
           Continuar al Método de Entrega
         </Button>

@@ -11,17 +11,20 @@ export async function GET(
         const { pedidoId } = await params
         const id = Number(pedidoId)
 
-        if (Number.isNaN(id)) {
+        if (!Number.isSafeInteger(id)||id<=0) {
             return NextResponse.json({ ok: false, error: "ID inválido" }, { status: 400 })
         }
 
         const session = await getServerSession(authOptions)
+        const actor=session?.user as {id?:string;role?:string}|undefined
+        if(!actor?.id)return NextResponse.json({ok:false,error:"No autorizado"},{status:401})
+        const permiso=actor.role==="ADMIN"?{id}:{id,userId:Number(actor.id)}
         const now = new Date()
 
         // 1. Mantenemos la lógica de expiración
         await prisma.pedido.updateMany({
             where: {
-                id,
+                ...permiso,
                 metodoPago: "TRANSFERENCIA",
                 estado: "pending_payment_transfer",
                 expiresAt: { lt: now },
@@ -30,8 +33,8 @@ export async function GET(
         })
 
         // 2. Buscamos el pedido con sus ÍTEMS (importante para rehacer pedido)
-        const pedidoData = await prisma.pedido.findUnique({
-            where: { id },
+        const pedidoData = await prisma.pedido.findFirst({
+            where: permiso,
             include: {
                 items: true, // Traemos los productos del pedido
             }
@@ -51,12 +54,11 @@ export async function GET(
             const userSession = session.user as any;
 
             // Si no es el dueño Y tampoco es ADMIN, bloqueamos
-            if (pedidoData.userId !== userSession.id && userSession.role !== "ADMIN") {
+            if (pedidoData.userId !== Number(userSession.id) && userSession.role !== "ADMIN") {
                 return NextResponse.json({ ok: false, error: "No tienes permiso para ver este pedido" }, { status: 403 })
             }
         }
-        // Si userId es null, significa que es un invitado. 
-        // Permitimos el acceso ya que el pedidoId en la URL actúa como "token" de acceso.
+        // Guest orders use the separate public-token route.
 
         // Extraemos solo lo necesario para no devolver el userId al cliente
         const { userId, ...pedido } = pedidoData

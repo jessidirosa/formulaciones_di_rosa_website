@@ -7,6 +7,7 @@ import { toast } from "sonner"
 import type { PedidoChecklist as Pedido, Responsable, Actividad, ItemChecklist, EstadoInterno } from "@/lib/produccion"
 import type { TransporteNotas } from "@/lib/notas-produccion"
 import NotasInternasPedido from "./NotasInternasPedido"
+import EtiquetasClienteVisibles from "./EtiquetasClienteVisibles"
 import EtiquetasPedido from "./EtiquetasPedido"
 import ImprimirPedidos from "./ImprimirPedidos"
 import type { TransporteEtiquetas } from "@/lib/etiquetas-produccion"
@@ -159,6 +160,7 @@ export default function PedidoChecklist({ pedido, equipo, transport }: { pedido:
                     </span>
                 </div>
                 <div className="flex justify-between gap-2 items-start">
+                    <EtiquetasClienteVisibles etiquetas={pedido.etiquetasCliente} />
                     <EtiquetasPedido pedidoId={pedido.id} iniciales={pedido.etiquetasProduccion} transporte={transport?.etiquetas} />
                     <div className="mt-3 shrink-0"><ImprimirPedidos individual disabled={espera || finalizado || cambiandoEstado} href={`/api/admin/produccion/pdf?pedidoId=${pedido.id}`} generar={transport ? () => transport.imprimir(pedido.id) : undefined} /></div>
                 </div>
