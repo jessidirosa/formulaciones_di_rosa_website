@@ -139,6 +139,11 @@ export async function PATCH(
                     await registrarActividad(tx, pedidoId, actor, "Checklist reiniciado por edición", `${item.nombreProducto} ×${item.cantidad}`)
                 }
             }
+            if (retirados.length || nuevos.length) {
+                const reabierto = await tx.estadoProduccion.deleteMany({ where: { pedidoId, estado: "FINALIZADO" } })
+                const actor = enteroPositivo((session.user as { id?: string }).id)
+                if (reabierto.count && actor) await registrarActividad(tx, pedidoId, actor, "Producción reabierta", "Se modificaron los productos del pedido.")
+            }
             await tx.pedidoItem.deleteMany({ where: { pedidoId, id: { notIn: conservar } } })
             if (nuevos.length) await tx.pedidoItem.createMany({ data: nuevos })
             for (const cambio of cambios) {

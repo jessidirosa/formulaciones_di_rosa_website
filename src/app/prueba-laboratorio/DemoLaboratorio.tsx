@@ -1,9 +1,9 @@
 "use client"
 
 import { useState, useRef, useEffect, useMemo } from "react"
-import { Factory, ListChecks, Package, RotateCcw, ClipboardList } from "lucide-react"
+import { Factory, ListChecks, Package, RotateCcw, ClipboardList, CheckCircle2 } from "lucide-react"
 import PedidoChecklist from "@/components/admin/produccion/PedidoChecklist"
-import type { PedidoChecklist as Pedido, Actividad, ItemChecklist } from "@/lib/produccion"
+import type { PedidoChecklist as Pedido, Actividad, ItemChecklist, EstadoInterno } from "@/lib/produccion"
 import { etiquetaNota, type NotaInterna, type TransporteNotas } from "@/lib/notas-produccion"
 import EtiquetasPedido from "@/components/admin/produccion/EtiquetasPedido"
 import ImprimirPedidos from "@/components/admin/produccion/ImprimirPedidos"
@@ -13,7 +13,7 @@ import NotasInternasPedido from "@/components/admin/produccion/NotasInternasPedi
 const equipo = [{ id: 1, nombre: "Jessi" }, { id: 2, nombre: "Socio A" }, { id: 3, nombre: "Socia B" }]
 const item = (id: number, nombreProducto: string, cantidad: number, notas: string | null = null): ItemChecklist => ({ id, nombreProducto, cantidad, notas, preparacion: null })
 const crearPedido = (id: number, cliente: string, responsableId: number | null, items: ItemChecklist[]): Pedido => ({
-    id, numero: `P-DEMO-00${id}`, nombreCliente: cliente, apellidoCliente: null, fechaEstimadaEnvio: "2027-01-07T00:00:00.000Z",
+    estadoInterno: null, id, numero: `P-DEMO-00${id}`, nombreCliente: cliente, apellidoCliente: null, fechaEstimadaEnvio: "2027-01-07T00:00:00.000Z",
     notasCliente: null, etiquetasProduccion: id === 1 ? [{ clave: "urgente", texto: "Urgente" }] : [], responsableId, notasInternasPendientes: 0, items,
 })
 type DemoData = { pedidos: Pedido[]; historial: Record<number, Actividad[]>; notas: Record<number, NotaInterna[]>; siguiente: number }
@@ -28,14 +28,14 @@ const inicial = (): DemoData => ({
 const key = "dirosa-prueba-laboratorio-v1"
 function normalizar(d: DemoData): DemoData {
     const notas = d.notas ?? {}
-    return { ...d, notas, pedidos: d.pedidos.map(p => ({ ...p, etiquetasProduccion: p.etiquetasProduccion ?? [], notasInternasPendientes: (notas[p.id] ?? []).filter(n => !n.resueltaEn).length })) }
+    return { ...d, notas, pedidos: d.pedidos.map(p => ({ ...p, estadoInterno: p.estadoInterno ?? null, etiquetasProduccion: p.etiquetasProduccion ?? [], notasInternasPendientes: (notas[p.id] ?? []).filter(n => !n.resueltaEn).length })) }
 }
 
 export default function DemoLaboratorio() {
     const [datos, setDatos] = useState<DemoData>(inicial)
     const ref = useRef(datos)
     const [actorId, setActorId] = useState(1)
-    const [vista, setVista] = useState<"pedidos" | "productos" | "panel">("pedidos")
+    const [vista, setVista] = useState<"pedidos" | "productos" | "panel" | "finalizados">("pedidos")
     const [filtro, setFiltro] = useState("todos")
     const [q, setQ] = useState("")
     const [etiqueta, setEtiqueta] = useState("")
@@ -104,7 +104,7 @@ export default function DemoLaboratorio() {
             return new Uint8Array(await res.arrayBuffer())
         }
         const fuentes = await Promise.all([cargar("DiRosa-print-regular.ttf"), cargar("DiRosa-print-bold.ttf")])
-        return generarPDFProduccion(d.pedidos.filter(p => ids.includes(p.id)).map(p => ({
+        return generarPDFProduccion(d.pedidos.filter(p => ids.includes(p.id) && !p.estadoInterno).map(p => ({
             ...p, telefonoCliente: "000 000 000" + p.id, tipoEntrega: ["RETIRO_LOCAL","SUCURSAL_CORREO","ENVIO_DOMICILIO","MOTOMENSAJERIA"][p.id-1] ?? "RETIRO_LOCAL",
             responsable: equipo.find(e => e.id === p.responsableId)?.nombre ?? null,
             notasInternas: (d.notas[p.id] ?? []).filter(n => !n.resueltaEn), items: p.items.map(i => ({...i, preparado: !!i.preparacion})),
@@ -114,6 +114,13 @@ export default function DemoLaboratorio() {
         etiquetas: etiquetasTransport,
         imprimir: (id: number) => imprimir([id]),
         notas: notasTransport,
+        estado: async (pedidoId: number, estado: EstadoInterno | null) => {
+            const d = ref.current, p = d.pedidos.find(p => p.id === pedidoId)!
+            if (p.estadoInterno === estado) return
+            const preparacion = { preparadoEn: new Date().toISOString(), preparadoPor: { nombre: equipo.find(u => u.id === actorId)!.nombre, apellido: null } }
+            const pedidos = d.pedidos.map(p => p.id === pedidoId ? { ...p, estadoInterno: estado, items: estado === "FINALIZADO" ? p.items.map(i => ({ ...i, preparacion: i.preparacion ?? preparacion })) : p.items } : p)
+            guardar(evento({ ...d, pedidos }, pedidoId, estado === "FINALIZADO" ? "Producción finalizada" : estado === "EN_ESPERA" ? "En espera" : "Producción reabierta", estado === "EN_ESPERA" ? "Excluido de impresión" : estado === "FINALIZADO" ? "Falta embalaje/entrega" : "Devuelto a producción"))
+        },
         marcar: async (pedidoId: number, itemId: number, preparado: boolean) => {
             const d = ref.current
             const p = d.pedidos.find(p => p.id === pedidoId)!
@@ -140,10 +147,10 @@ export default function DemoLaboratorio() {
         (!etiqueta || p.etiquetasProduccion.some(e => e.clave === normalizarEtiqueta(etiqueta)?.clave)) && (filtro === "todos" || (filtro === "yo" && p.responsableId === actorId) || (filtro === "sin" && p.responsableId === null) || p.responsableId === Number(filtro))
     ), [datos, filtro, actorId, etiqueta])
     const term = q.trim().toLocaleLowerCase("es")
-    const pedidos = filtrado.filter(p => (!grupo || grupo.includes(p.id)) && (!term || [p.numero, p.nombreCliente ?? "", ...p.items.map(i => i.nombreProducto)].some(n => n.toLocaleLowerCase("es").includes(term))))
+    const pedidos = filtrado.filter(p => (vista === "panel" || (vista === "finalizados" ? p.estadoInterno === "FINALIZADO" : p.estadoInterno !== "FINALIZADO")) && (!grupo || grupo.includes(p.id)) && (!term || [p.numero, p.nombreCliente ?? "", ...p.items.map(i => i.nombreProducto)].some(n => n.toLocaleLowerCase("es").includes(term))))
     const grupos = useMemo(() => {
         const map = new Map<string, { id: number; nombre: string; notas: string | null; unidades: number; pedidos: number[] }>()
-        for (const p of filtrado) for (const i of p.items) {
+        for (const p of filtrado.filter(p => p.estadoInterno !== "FINALIZADO")) for (const i of p.items) {
             if (i.preparacion || !i.nombreProducto.toLocaleLowerCase("es").includes(term)) continue
             const clave = i.notas ? `personalizado-${i.id}` : i.nombreProducto
             const g = map.get(clave) ?? { id: i.id, nombre: i.nombreProducto, notas: i.notas, unidades: 0, pedidos: [] }
@@ -152,7 +159,7 @@ export default function DemoLaboratorio() {
         }
         return [...map.values()].sort((a, b) => b.unidades - a.unidades || a.nombre.localeCompare(b.nombre))
     }, [filtrado, term])
-    const cambiarVista = (v: "pedidos" | "productos" | "panel") => { setVista(v); setGrupo(null); setQ("") }
+    const cambiarVista = (v: "pedidos" | "productos" | "panel" | "finalizados") => { setVista(v); setGrupo(null); setQ("") }
 
     return (
         <div className="max-w-6xl mx-auto px-4 py-6 sm:py-9 space-y-5 text-left">
@@ -172,6 +179,7 @@ export default function DemoLaboratorio() {
             <nav className="flex flex-wrap rounded-xl border border-[#D6D6C2] bg-white p-1 w-fit" aria-label="Vistas de producción">
                 <button className={`flex gap-2 items-center rounded-lg px-4 py-2 font-semibold text-sm ${vista === "pedidos" ? "bg-[#4A5D45] text-white" : "text-[#4A5D45]"}`} onClick={() => cambiarVista("pedidos")}><ListChecks size={17} /> Por pedido</button>
                 <button className={`flex gap-2 items-center rounded-lg px-4 py-2 font-semibold text-sm ${vista === "productos" ? "bg-[#4A5D45] text-white" : "text-[#4A5D45]"}`} onClick={() => cambiarVista("productos")}><Package size={17} /> Por producto</button>
+                <button className={`flex gap-2 items-center rounded-lg px-4 py-2 font-semibold text-sm ${vista === "finalizados" ? "bg-[#4A5D45] text-white" : "text-[#4A5D45]"}`} onClick={() => cambiarVista("finalizados")}><CheckCircle2 size={17} /> Finalizados</button>
                 <button className={`flex gap-2 items-center rounded-lg px-4 py-2 font-semibold text-sm ${vista === "panel" ? "bg-[#4A5D45] text-white" : "text-[#4A5D45]"}`} onClick={() => cambiarVista("panel")}><ClipboardList size={17} /> Panel de pedidos</button>
             </nav>
             <div className="flex flex-wrap gap-2">
@@ -181,9 +189,9 @@ export default function DemoLaboratorio() {
             </div>
             <input value={q} onChange={e => setQ(e.target.value)} placeholder={vista !== "productos" ? "Buscar pedido, cliente o producto…" : "Buscar producto…"} className="w-full rounded-xl border bg-white px-4 py-3 text-sm" />
             <div className="flex flex-wrap gap-2 items-center"><input value={etiqueta} maxLength={40} onChange={e => setEtiqueta(e.target.value)} placeholder="Filtrar etiqueta…" aria-label="Filtrar etiqueta" className="rounded-lg border bg-white px-3 py-2 text-sm" /><button onClick={() => setEtiqueta(etiqueta === "urgente" ? "" : "urgente")} className="rounded-full border px-3 py-2 text-xs text-red-800">Urgentes</button></div>
-            {vista === "pedidos" ? <>
+            {vista === "pedidos" || vista === "finalizados" ? <>
                 {grupo && <button className="text-sm underline text-[#4A5D45]" onClick={() => cambiarVista("productos")}>Volver al grupo de productos</button>}
-                <div className="flex flex-wrap items-center justify-between gap-2"><p className="text-sm text-gray-600">{pedidos.length} pedidos · Marcá una línea cuando estén listas todas sus unidades.</p><ImprimirPedidos generar={() => imprimir(pedidos.map(p => p.id))} disabled={!pedidos.length} /></div>
+                <div className="flex flex-wrap items-center justify-between gap-2"><p className="text-sm text-gray-600">{pedidos.length} pedidos · {vista === "finalizados" ? "Preparados; falta embalaje o entrega." : "Los pedidos en espera quedan fuera de la impresión."}</p>{vista !== "finalizados" && <ImprimirPedidos generar={() => imprimir(pedidos.map(p => p.id))} disabled={!pedidos.some(p => !p.estadoInterno)} />}</div>
                 <div className="grid lg:grid-cols-2 gap-4 items-start">{pedidos.map(p => <PedidoChecklist key={`${p.id}-${version}`} pedido={p} equipo={equipo} transport={transport} />)}</div>
                 {!pedidos.length && <p className="p-8 bg-white rounded-xl border text-center text-gray-600">No hay pedidos para estos filtros.</p>}
             </> : vista === "panel" ? <>
@@ -191,12 +199,12 @@ export default function DemoLaboratorio() {
                 <div className="space-y-3">{pedidos.map(p => <article key={`panel-${p.id}-${version}`} data-testid="demo-panel-pedido" className="border bg-white rounded-xl p-4 space-y-3">
                     <div className="flex flex-wrap gap-3 justify-between items-start">
                         <div><h2 className="font-bold text-[#3A4031]">{p.numero}</h2><p className="text-sm text-gray-600">{p.nombreCliente}</p></div>
-                        <span className="rounded-full bg-emerald-50 px-3 py-1.5 text-xs text-emerald-800 font-medium">Confirmado</span>
+                        <span className="rounded-full bg-emerald-50 px-3 py-1.5 text-xs text-emerald-800 font-medium">Confirmado</span>{p.estadoInterno && <span className="rounded-full bg-gray-100 px-3 py-1.5 text-xs font-medium">{p.estadoInterno === "FINALIZADO" ? "Producción finalizada" : "Producción en espera"}</span>}
                     </div>
                     <div className="text-sm text-gray-600">{p.items.filter(i => i.preparacion).length}/{p.items.length} preparados · {equipo.find(e => e.id === p.responsableId)?.nombre ?? "Sin asignar"}</div>
                     <EtiquetasPedido pedidoId={p.id} iniciales={p.etiquetasProduccion} transporte={etiquetasTransport} />
                     <NotasInternasPedido pedidoId={p.id} pendientesIniciales={p.notasInternasPendientes} transporte={notasTransport} />
-                    <button onClick={() => { setVista("pedidos"); setGrupo([p.id]); setQ("") }} className="rounded-lg border px-3 py-2 text-xs font-semibold text-[#4A5D45]">Ver checklist</button>
+                    <button onClick={() => { setVista(p.estadoInterno === "FINALIZADO" ? "finalizados" : "pedidos"); setGrupo([p.id]); setQ("") }} className="rounded-lg border px-3 py-2 text-xs font-semibold text-[#4A5D45]">Ver checklist</button>
                 </article>)}</div>
                 {!pedidos.length && <p className="p-8 bg-white border rounded-xl text-center text-gray-600">No hay pedidos para estos filtros.</p>}
             </> : <>

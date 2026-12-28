@@ -1,5 +1,6 @@
 "use client"
 
+import { formatoTipoEntrega, esSucursal } from "@/lib/tipo-entrega"
 import { useState, useEffect, use } from "react"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { Badge } from "@/components/ui/badge"
@@ -26,16 +27,6 @@ function formatFechaEstimadaConsistente(fechaIso: string) {
     const mes = fin.toLocaleDateString("es-AR", { month: 'long' });
 
     return `${diaIn} al ${diaFin} de ${mes}`;
-}
-
-function formatoTipoEntrega(tipo: string) {
-    switch (tipo) {
-        case 'RETIRO_LOCAL': return 'Retiro en Local / Punto de Entrega';
-        case 'ENVIO_DOMICILIO': return 'Envío a Domicilio';
-        case 'SUCURSAL_CORREO': return 'Retiro en Sucursal de Correo';
-        case 'MOTOMENSAJERIA': return 'Motomensajería (A coordinar)';
-        default: return tipo || 'No especificado';
-    }
 }
 
 const INFO_ESTADOS: Record<string, { title: string, desc: string, next: string, icon: any, color: string }> = {
@@ -407,12 +398,12 @@ export default function PedidoPublicPage({ params }: PageProps) {
                                 <Truck className="w-3.5 h-3.5 text-[#4A5D45] flex-shrink-0" />
                                 <div>
                                     <span className="block text-[9px] uppercase font-bold text-[#A3B18A]">Método de Entrega</span>
-                                    <span className="font-bold text-[#3A4031]">{formatoTipoEntrega(pedido.tipoEntrega)}</span>
+                                    <span className="font-bold text-[#3A4031]">{formatoTipoEntrega(pedido.tipoEntrega, pedido.metodoEnvio)}</span>
                                 </div>
                             </div>
 
                             {/* Mostrar dirección completa si aplica */}
-                            {pedido.direccion && (
+                            {!esSucursal(pedido.tipoEntrega, pedido.metodoEnvio) && pedido.direccion && (
                                 <div className="flex items-start gap-2 pt-1">
                                     <MapPin className="w-3.5 h-3.5 text-[#A3B18A] mt-0.5 flex-shrink-0" />
                                     <div>
@@ -428,12 +419,12 @@ export default function PedidoPublicPage({ params }: PageProps) {
                             )}
 
                             {/* Sucursal de correo si seleccionó sucursal */}
-                            {pedido.sucursalNombre && (
+                            {esSucursal(pedido.tipoEntrega, pedido.metodoEnvio) && (pedido.sucursalCorreo || pedido.sucursalNombre || pedido.direccion) && (
                                 <div className="flex items-start gap-2 pt-1">
                                     <MapPin className="w-3.5 h-3.5 text-[#A3B18A] mt-0.5 flex-shrink-0" />
                                     <div>
                                         <span className="block text-[9px] uppercase font-bold text-[#A3B18A]">Sucursal Seleccionada</span>
-                                        <span className="font-medium text-[#3A4031]">{pedido.sucursalNombre}</span>
+                                        <span className="font-medium text-[#3A4031]">{pedido.sucursalCorreo || pedido.sucursalNombre || pedido.direccion}</span>
                                     </div>
                                 </div>
                             )}

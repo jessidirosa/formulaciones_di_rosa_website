@@ -28,6 +28,8 @@ export async function PATCH(req: Request) {
             if (!ESTADOS_PRODUCCION.some(e => e === pedido.estado)) {
                 return { status: 409 as const, error: "El pedido ya no está pendiente de elaboración." }
             }
+            const interno = await tx.estadoProduccion.findUnique({ where: { pedidoId: pedido.id }, select: { estado: true } })
+            if (interno?.estado === "FINALIZADO") return { status: 409 as const, error: "Reabrí el pedido antes de cambiar su checklist." }
             const [item] = await tx.$queryRaw<{ id: number; nombreProducto: string; cantidad: number }[]>`
                 SELECT "id", "nombreProducto", "cantidad" FROM "PedidoItem" WHERE "id" = ${itemId} AND "pedidoId" = ${pedido.id}
                     AND "cantidad" > 0 FOR UPDATE

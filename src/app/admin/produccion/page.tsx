@@ -2,7 +2,7 @@ import { getServerSession } from "next-auth"
 import { redirect } from "next/navigation"
 import Link from "next/link"
 import Form from "next/form"
-import { ArrowLeft, Factory, ListChecks, Package, Search } from "lucide-react"
+import { ArrowLeft, Factory, ListChecks, Package, Search, CheckCircle2 } from "lucide-react"
 import { authOptions } from "@/lib/auth"
 import { listarPedidosProduccion, listarGruposProduccion, listarEquipo, enteroPositivo, PEDIDOS_POR_PAGINA, GRUPOS_POR_PAGINA } from "@/lib/produccion"
 import PedidoChecklist from "@/components/admin/produccion/PedidoChecklist"
@@ -40,7 +40,7 @@ export default async function ProduccionPage({ searchParams }: { searchParams: P
     if (!actor || usuario?.role !== "ADMIN") redirect("/mi-cuenta/login")
     const raw = await searchParams
     const params: Params = {
-        vista: raw.vista === "productos" ? "productos" : undefined,
+        vista: raw.vista === "productos" ? "productos" : raw.vista === "finalizados" ? "finalizados" : undefined,
         q: typeof raw.q === "string" ? raw.q.trim().slice(0, 120) : undefined,
         grupo: typeof raw.grupo === "string" && raw.vista !== "productos" ? raw.grupo : undefined,
         pagina: typeof raw.pagina === "string" ? raw.pagina : undefined,
@@ -48,11 +48,12 @@ export default async function ProduccionPage({ searchParams }: { searchParams: P
         responsable: raw.responsable === "yo" || raw.responsable === "sin" || enteroPositivo(raw.responsable) ? raw.responsable : undefined,
     }
     const porProducto = params.vista === "productos"
+    const finalizados = params.vista === "finalizados"
     const responsable = params.responsable === "yo" ? actor : params.responsable === "sin" ? "sin" : enteroPositivo(params.responsable)
     const [data, equipo] = await Promise.all([
         porProducto
             ? listarGruposProduccion({ pagina: params.pagina, search: params.q, responsable, etiqueta: params.etiqueta }).then(data => ({ tipo: "productos" as const, ...data }))
-            : listarPedidosProduccion({ pagina: params.pagina, search: params.q, grupo: params.grupo, responsable, etiqueta: params.etiqueta }).then(data => ({ tipo: "pedidos" as const, ...data })),
+            : listarPedidosProduccion({ finalizados, pagina: params.pagina, search: params.q, grupo: params.grupo, responsable, etiqueta: params.etiqueta }).then(data => ({ tipo: "pedidos" as const, ...data })),
         listarEquipo(),
     ])
     const pdfParams = new URLSearchParams()
@@ -71,9 +72,10 @@ export default async function ProduccionPage({ searchParams }: { searchParams: P
                 </div>
                 <ActualizarProduccion />
             </div>
-            <nav aria-label="Vistas de producción" className="flex rounded-xl border border-[#D6D6C2] bg-white p-1 w-fit">
-                <Link prefetch={false} href={href({ responsable: params.responsable, etiqueta: params.etiqueta })} aria-current={!porProducto ? "page" : undefined} className={`flex items-center gap-2 px-4 py-2 rounded-lg font-semibold text-sm ${!porProducto ? "bg-[#4A5D45] text-white" : "text-[#4A5D45]"}`}><ListChecks size={17} /> Por pedido</Link>
+            <nav aria-label="Vistas de producción" className="flex flex-wrap rounded-xl border border-[#D6D6C2] bg-white p-1 w-fit">
+                <Link prefetch={false} href={href({ responsable: params.responsable, etiqueta: params.etiqueta })} aria-current={!porProducto && !finalizados ? "page" : undefined} className={`flex items-center gap-2 px-4 py-2 rounded-lg font-semibold text-sm ${!porProducto && !finalizados ? "bg-[#4A5D45] text-white" : "text-[#4A5D45]"}`}><ListChecks size={17} /> Por pedido</Link>
                 <Link prefetch={false} href={href({ vista: "productos", responsable: params.responsable, etiqueta: params.etiqueta })} aria-current={porProducto ? "page" : undefined} className={`flex items-center gap-2 px-4 py-2 rounded-lg font-semibold text-sm ${porProducto ? "bg-[#4A5D45] text-white" : "text-[#4A5D45]"}`}><Package size={17} /> Por producto</Link>
+                <Link prefetch={false} href={href({ vista: "finalizados", responsable: params.responsable, etiqueta: params.etiqueta })} aria-current={finalizados ? "page" : undefined} className={`flex items-center gap-2 px-4 py-2 rounded-lg font-semibold text-sm ${finalizados ? "bg-[#4A5D45] text-white" : "text-[#4A5D45]"}`}><CheckCircle2 size={17} /> Finalizados</Link>
             </nav>
             <nav aria-label="Filtrar responsable" className="flex flex-wrap gap-2">
                 {[{ id: "", nombre: "Todos" }, { id: "yo", nombre: "Mis pedidos" }, { id: "sin", nombre: "Sin asignar" }, ...equipo.map(u => ({ id: String(u.id), nombre: u.nombre }))].map(u => (
@@ -83,7 +85,7 @@ export default async function ProduccionPage({ searchParams }: { searchParams: P
                 ))}
             </nav>
             <Form action="/admin/produccion" prefetch={false} className="flex flex-wrap gap-2 items-center">
-                {porProducto && <input type="hidden" name="vista" value="productos" />}
+                {params.vista && <input type="hidden" name="vista" value={params.vista} />}
                 {params.grupo && <input type="hidden" name="grupo" value={params.grupo} />}
                 {params.responsable && <input type="hidden" name="responsable" value={params.responsable} />}
                 <div className="relative flex-1">
@@ -106,8 +108,8 @@ export default async function ProduccionPage({ searchParams }: { searchParams: P
                     </div>}
                     <div className="flex flex-wrap gap-2 items-center justify-between text-sm text-gray-600">
                         <span>{data.total} pedidos</span>
-                        <span>Marcá una línea cuando estén listas todas sus unidades.</span>
-                        <ImprimirPedidos href={`/api/admin/produccion/pdf?${pdfParams}`} disabled={!data.total} />
+                        <span>{finalizados ? "Preparados; falta embalaje o entrega." : "Los pedidos en espera quedan fuera de la impresión."}</span>
+                        {!finalizados && <ImprimirPedidos href={`/api/admin/produccion/pdf?${pdfParams}`} disabled={!data.imprimibles} /> }
                     </div>
                     <Paginador params={params} total={data.total} pagina={data.pagina} size={size} />
                     <div className="grid lg:grid-cols-2 gap-4 items-start">

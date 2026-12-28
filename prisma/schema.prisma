@@ -135,6 +135,7 @@ model Pedido {
   updatedAt DateTime @default(now()) @updatedAt
 
   items PedidoItem[]
+  estadoProduccion EstadoProduccion?
   asignacionProduccion AsignacionProduccion?
   actividadProduccion ActividadProduccion[]
   notasProduccion NotaProduccion[]
@@ -266,4 +267,13 @@ model EtiquetaProduccion {
 
   @@id([pedidoId, clave])
   @@index([clave])
+}
+
+// Separate internal workflow: missing row means active; never exposed to customers.
+model EstadoProduccion {
+  pedidoId Int @id
+  estado String
+  pedido Pedido @relation(fields: [pedidoId], references: [id], onDelete: Cascade)
+
+  @@index([estado])
 }

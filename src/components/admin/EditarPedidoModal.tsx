@@ -42,7 +42,7 @@ export default function EditarPedidoModal({ pedido }: { pedido: any }) {
         telefonoCliente: pedido.telefonoCliente || "",
         direccion: pedido.direccion || "",
         localidad: pedido.localidad || "",
-        sucursalCorreo: pedido.sucursalCorreo || "", // Campo para sucursal
+        sucursalCorreo: pedido.sucursalCorreo || pedido.sucursalNombre || (tipoEntrega === "SUCURSAL_CORREO" ? pedido.direccion : "") || "",
     })
 
     const subtotal = items.reduce((acc: number, item: any) => acc + (Number(item.precioUnitario) * Number(item.cantidad)), 0)
@@ -203,7 +203,7 @@ export default function EditarPedidoModal({ pedido }: { pedido: any }) {
                             </div>
                             <Label className="text-[10px] uppercase font-black text-[#4A5D45] flex items-center gap-1 pt-2"><MapPin className="w-3 h-3" /> Dirección / Envío</Label>
                             <div className="space-y-2">
-                                <Input value={contacto.direccion} onChange={e => setContacto({ ...contacto, direccion: e.target.value })} placeholder="Calle y Nro" className="h-8 text-xs bg-white" />
+                                {tipoEntrega !== "SUCURSAL_CORREO" && <Input value={contacto.direccion} onChange={e => setContacto({ ...contacto, direccion: e.target.value })} placeholder="Calle y Nro" className="h-8 text-xs bg-white" />}
                                 <Input value={contacto.localidad} onChange={e => setContacto({ ...contacto, localidad: e.target.value })} placeholder="Localidad" className="h-8 text-xs bg-white" />
 
                                 {/* 👈 AGREGAR ESTE BLOQUE DEBAJO DE LA DIRECCIÓN / LOCALIDAD */}
@@ -240,7 +240,7 @@ export default function EditarPedidoModal({ pedido }: { pedido: any }) {
                                         </select>
                                     </div>
                                 )}
-                                {pedido.tipoEntrega === 'SUCURSAL_CORREO' && (
+                                {tipoEntrega === 'SUCURSAL_CORREO' && (
                                     <div className="pt-2 border-t mt-2">
                                         <Label className="text-[9px] uppercase font-bold text-amber-700 flex items-center gap-1 mb-1">
                                             <Home className="w-3 h-3" /> Sucursal de Retiro

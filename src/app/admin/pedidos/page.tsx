@@ -1,3 +1,4 @@
+import { formatoTipoEntrega, esSucursal } from "@/lib/tipo-entrega"
 export const dynamic = 'force-dynamic'
 export const revalidate = 0
 
@@ -198,6 +199,7 @@ export default async function PedidosPage({ searchParams }: PedidosPageProps) {
         take: PEDIDOS_POR_PAGINA,
         select: {
             id: true, numero: true, createdAt: true, estado: true,
+            estadoProduccion: { select: { estado: true } },
             metodoPago: true, metodoEnvio: true, tipoEntrega: true,
             total: true, subtotal: true, descuento: true, costoEnvio: true,
             nombreCliente: true, apellidoCliente: true, dniCliente: true,
@@ -238,25 +240,17 @@ export default async function PedidosPage({ searchParams }: PedidosPageProps) {
     return (
         <div className="container mx-auto px-4 py-10 space-y-8 text-left">
             <div className="flex flex-col md:flex-row md:items-start justify-between gap-6">
-                <div className="space-y-1">
-                    <h1 className="text-3xl font-bold text-gray-800 tracking-tight">Panel de Pedidos</h1>
-                    <p className="text-gray-500 text-sm">Gestioná las órdenes y el flujo del laboratorio</p>
-                </div>
-
-                <div className="flex flex-col md:flex-row md:items-start justify-between gap-6">
+                <div className="space-y-3">
                     <div className="space-y-1">
-                        <div className="flex items-center gap-3">
-                            <h1 className="text-3xl font-bold text-gray-800 tracking-tight">Panel de Pedidos</h1>
-                            {/* ✅ BOTÓN DE CREAR PEDIDO MANUAL */}
-                            <CrearPedidoModal />
-                            <Button variant="outline" size="sm" asChild>
-                                <Link href="/admin/produccion" prefetch={false}><Factory className="w-4 h-4 mr-1" /> Producción</Link>
-                            </Button>
-                        </div>
+                        <h1 className="text-3xl font-bold text-gray-800 tracking-tight">Panel de Pedidos</h1>
                         <p className="text-gray-500 text-sm">Gestioná las órdenes y el flujo del laboratorio</p>
                     </div>
-
-                    {/* ... resto del código ... */}
+                    <div className="flex items-center flex-wrap gap-2">
+                        <CrearPedidoModal />
+                        <Button variant="outline" size="sm" asChild>
+                            <Link href="/admin/produccion" prefetch={false}><Factory className="w-4 h-4 mr-1" /> Producción</Link>
+                        </Button>
+                    </div>
                 </div>
 
                 <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 w-full md:w-auto">
@@ -391,8 +385,9 @@ export default async function PedidosPage({ searchParams }: PedidosPageProps) {
                                                         pedidoId={pedido.id}
                                                         estadoActual={pedido.estado}
                                                     />
+                                                    {pedido.estadoProduccion && <Badge variant="outline" className={pedido.estadoProduccion.estado === "FINALIZADO" ? "w-fit border-emerald-200 text-emerald-800 bg-emerald-50" : "w-fit border-amber-200 text-amber-800 bg-amber-50"}>{pedido.estadoProduccion.estado === "FINALIZADO" ? "Producción finalizada" : "Producción en espera"}</Badge>}
                                                     <div className="sm:hidden flex flex-col gap-1 px-1">
-                                                        <span className="capitalize text-[10px] font-bold text-gray-500">{pedido.metodoEnvio}</span>
+                                                        <span className="capitalize text-[10px] font-bold text-gray-500">{formatoTipoEntrega(pedido.tipoEntrega, pedido.metodoEnvio)}</span>
                                                         {pedido.carrier && (
                                                             <span className="text-[9px] font-medium text-[#A3B18A]">
                                                                 {pedido.carrier.replace('_', ' ')}
@@ -407,7 +402,7 @@ export default async function PedidosPage({ searchParams }: PedidosPageProps) {
                                             </TableCell>
                                             <TableCell className="hidden sm:table-cell">
                                                 <div className="flex flex-col gap-1">
-                                                    <span className="capitalize text-[10px] font-medium">{pedido.metodoEnvio}</span>
+                                                    <span className="capitalize text-[10px] font-medium">{formatoTipoEntrega(pedido.tipoEntrega, pedido.metodoEnvio)}</span>
                                                     {pedido.carrier && (
                                                         <Badge variant="outline" className="w-fit text-[8px] font-bold border-[#A3B18A] text-[#4A5D45]">
                                                             {pedido.carrier.replace('_', ' ')}
@@ -453,12 +448,11 @@ export default async function PedidosPage({ searchParams }: PedidosPageProps) {
                                                             <MapPin className="w-3.5 h-3.5" /> Entrega y Logística
                                                         </div>
                                                         <div className="text-[11px] space-y-1.5 text-gray-700">
-                                                            <p><span className="text-gray-400 font-medium">Tipo:</span> <span className="font-bold text-[#4A5D45] uppercase">{pedido.tipoEntrega || pedido.metodoEnvio}</span></p>
-                                                            <p><span className="text-gray-400 font-medium">Dirección:</span> {pedido.direccion || 'No especificada'}</p>
+                                                            <p><span className="text-gray-400 font-medium">Tipo:</span> <span className="font-bold text-[#4A5D45] uppercase">{formatoTipoEntrega(pedido.tipoEntrega, pedido.metodoEnvio)}</span></p>
+                                                            {esSucursal(pedido.tipoEntrega, pedido.metodoEnvio) ? <p><span className="text-gray-400 font-medium">Sucursal:</span> {pedido.sucursalCorreo || pedido.sucursalNombre || pedido.direccion || "No especificada"}</p> : <p><span className="text-gray-400 font-medium">Dirección:</span> {pedido.direccion || "No especificada"}</p>}
                                                             <p><span className="text-gray-400 font-medium">Ubicación:</span> {pedido.localidad || pedido.ciudad}, {pedido.provincia} ({pedido.codigoPostal || 'CP s/d'})</p>
 
-                                                            {pedido.sucursalNombre && <p className="font-bold text-[#4A5D45]">Sucursal: {pedido.sucursalNombre}</p>}
-                                                            {pedido.sucursalCorreo && <p className="font-medium text-gray-600">Ref. Correo: {pedido.sucursalCorreo}</p>}
+
 
                                                             <div className="pt-2 space-y-1">
                                                                 <p className="text-[9px] text-gray-400 uppercase font-bold">Planificación</p>

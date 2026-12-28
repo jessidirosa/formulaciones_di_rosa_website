@@ -40,7 +40,9 @@ export async function registrarActividad(tx: Prisma.TransactionClient, pedidoId:
     const actor = await tx.user.findUniqueOrThrow({ where: { id: actorId }, select: { id: true, nombre: true, apellido: true } })
     await tx.actividadProduccion.create({ data: { pedidoId, actorId, actorNombre: nombreEquipo(actor), accion, detalle } })
 }
+export type EstadoInterno = "EN_ESPERA" | "FINALIZADO"
 export type PedidoChecklist = {
+    estadoInterno: EstadoInterno | null
     etiquetasProduccion: { clave: string; texto: string }[]
     id: number
     numero: string
@@ -61,8 +63,8 @@ export type GrupoProduccion = {
     pedidos: number
 }
 
-export type FiltrosProduccion = { pagina?: string; search?: string; grupo?: string; responsable?: number | "sin"; etiqueta?: string; pedidoId?: number }
-export async function filtroPedidosProduccion({ search, grupo, responsable, etiqueta, pedidoId }: FiltrosProduccion) {
+export type FiltrosProduccion = { pagina?: string; search?: string; grupo?: string; responsable?: number | "sin"; etiqueta?: string; pedidoId?: number; finalizados?: boolean; imprimir?: boolean }
+export async function filtroPedidosProduccion({ search, grupo, responsable, etiqueta, pedidoId, finalizados, imprimir }: FiltrosProduccion) {
     const term = search?.trim().slice(0, 120)
     const ref = enteroPositivo(grupo)
     const referencia = ref ? await prisma.pedidoItem.findUnique({
@@ -73,6 +75,9 @@ export async function filtroPedidosProduccion({ search, grupo, responsable, etiq
         estado: { in: [...ESTADOS_PRODUCCION] },
         items: { some: {} },
     }
+    if (imprimir) where.estadoProduccion = { is: null }
+    else if (finalizados) where.estadoProduccion = { is: { estado: "FINALIZADO" } }
+    else where.AND = [{ OR: [{ estadoProduccion: { is: null } }, { estadoProduccion: { is: { estado: "EN_ESPERA" } } }] }]
     if (responsable === "sin") where.asignacionProduccion = { is: null }
     else if (responsable) where.asignacionProduccion = { is: { responsableId: responsable } }
     if (term) where.OR = [
@@ -101,7 +106,7 @@ export async function filtroPedidosProduccion({ search, grupo, responsable, etiq
 export async function listarPedidosProduccion(filtros: FiltrosProduccion) {
     const { where, referencia } = await filtroPedidosProduccion(filtros)
     const pagina = filtros.pagina
-    const total = await prisma.pedido.count({ where })
+    const [total, imprimibles] = await Promise.all([prisma.pedido.count({ where }), filtros.finalizados ? Promise.resolve(0) : prisma.pedido.count({ where: { ...where, estadoProduccion: { is: null } } })])
     const actual = paginaValida(pagina, total, PEDIDOS_POR_PAGINA)
     const rows = await prisma.pedido.findMany({
         where,
@@ -110,6 +115,7 @@ export async function listarPedidosProduccion(filtros: FiltrosProduccion) {
         take: PEDIDOS_POR_PAGINA,
         select: {
             id: true, numero: true, nombreCliente: true, apellidoCliente: true,
+            estadoProduccion: { select: { estado: true } },
             etiquetasProduccion: { select: { clave: true, texto: true }, orderBy: { clave: "asc" } },
             fechaEstimadaEnvio: true, notasCliente: true, _count: { select: { notasProduccion: { where: { resueltaEn: null } } } }, asignacionProduccion: { select: { responsableId: true } },
             items: {
@@ -121,13 +127,14 @@ export async function listarPedidosProduccion(filtros: FiltrosProduccion) {
             },
         },
     })
-    const pedidos: PedidoChecklist[] = rows.map(({ asignacionProduccion, _count, ...p }) => ({
+    const pedidos: PedidoChecklist[] = rows.map(({ asignacionProduccion, estadoProduccion, _count, ...p }) => ({
+        estadoInterno: (estadoProduccion?.estado as EstadoInterno | undefined) ?? null,
         ...p, notasInternasPendientes: _count.notasProduccion, responsableId: asignacionProduccion?.responsableId ?? null, fechaEstimadaEnvio: p.fechaEstimadaEnvio?.toISOString() ?? null,
         items: p.items.map(i => ({
             ...i, preparacion: i.preparacion ? { ...i.preparacion, preparadoEn: i.preparacion.preparadoEn.toISOString() } : null,
         })),
     }))
-    return { pedidos, total, pagina: actual, referencia: referencia?.nombreProducto ?? null }
+    return { pedidos, total, imprimibles, pagina: actual, referencia: referencia?.nombreProducto ?? null }
 }
 
 export async function listarGruposProduccion({ pagina, search, responsable, etiqueta }: FiltrosProduccion) {
@@ -148,6 +155,7 @@ export async function listarGruposProduccion({ pagina, search, responsable, etiq
         LEFT JOIN "PreparacionItem" prep ON prep."pedidoItemId" = i."id"
         WHERE p."estado" IN (${Prisma.join(ESTADOS_PRODUCCION)})
             AND prep."pedidoItemId" IS NULL
+            AND NOT EXISTS (SELECT 1 FROM "EstadoProduccion" ep WHERE ep."pedidoId" = p."id" AND ep."estado" = 'FINALIZADO')
             ${responsableFiltro}
             ${etiqueta ? Prisma.sql`AND EXISTS (SELECT 1 FROM "EtiquetaProduccion" e WHERE e."pedidoId" = p."id" AND e."clave" = ${etiqueta})` : Prisma.empty}
             AND i."cantidad" > 0

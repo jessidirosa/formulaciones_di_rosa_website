@@ -24,7 +24,7 @@ export async function GET(req: Request) {
     const r = q.get("responsable")
     if ((q.has("etiqueta") && !etiqueta) || (r && r !== "yo" && r !== "sin" && !enteroPositivo(r))) return error("Filtro inválido",400)
     try {
-        const { where } = await filtroPedidosProduccion({ pedidoId, search:q.get("q")??undefined, grupo:q.get("grupo")??undefined, etiqueta, responsable:r==="yo"?actor:r==="sin"?"sin":enteroPositivo(r) })
+        const { where } = await filtroPedidosProduccion({ imprimir: true, pedidoId, search:q.get("q")??undefined, grupo:q.get("grupo")??undefined, etiqueta, responsable:r==="yo"?actor:r==="sin"?"sin":enteroPositivo(r) })
         const pedidos = await prisma.pedido.findMany({ where, take:MAX_PEDIDOS_PDF+1, orderBy:[{fechaEstimadaEnvio:{sort:"asc",nulls:"last"}},{createdAt:"asc"},{id:"asc"}],
             select:{numero:true,nombreCliente:true,apellidoCliente:true,telefonoCliente:true,tipoEntrega:true,metodoEnvio:true,fechaEstimadaEnvio:true,notasCliente:true,
                 etiquetasProduccion:{select:{texto:true},orderBy:{clave:"asc"}},
