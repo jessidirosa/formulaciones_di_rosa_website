@@ -36,6 +36,7 @@ export default function CrearPedidoModal() {
     const [dniCliente, setDniCliente] = useState("")
 
     const [direccion, setDireccion] = useState("")
+    const [sucursalCorreo, setSucursalCorreo] = useState("")
     const [localidad, setLocalidad] = useState("")
     const [provincia, setProvincia] = useState("")
     const [codigoPostal, setCodigoPostal] = useState("")
@@ -110,7 +111,8 @@ export default function CrearPedidoModal() {
                     emailCliente,
                     telefonoCliente,
                     dniCliente,
-                    direccion,
+                    direccion: tipoEntrega === "SUCURSAL_CORREO" || tipoEntrega === "RETIRO_LOCAL" ? null : direccion,
+                    sucursalCorreo: tipoEntrega === "SUCURSAL_CORREO" ? sucursalCorreo : null,
                     localidad,
                     provincia,
                     codigoPostal,
@@ -138,6 +140,7 @@ export default function CrearPedidoModal() {
                 setTelefonoCliente("")
                 setDniCliente("")
                 setDireccion("")
+                setSucursalCorreo("")
                 setLocalidad("")
                 setProvincia("")
                 setCodigoPostal("")
@@ -257,7 +260,7 @@ export default function CrearPedidoModal() {
                         )}
                         {tipoEntrega !== "RETIRO_LOCAL" && (
                             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-2">
-                                <Input placeholder="Dirección (Calle y altura)" value={direccion} onChange={e => setDireccion(e.target.value)} className="bg-white rounded-xl text-xs h-9" />
+                                {tipoEntrega === "SUCURSAL_CORREO" ? <div><label htmlFor="sucursal-manual" className="text-[9px] uppercase font-bold text-gray-500 block mb-1">Sucursal de correo (opcional)</label><Input id="sucursal-manual" placeholder="Nombre, código o dirección de la sucursal" value={sucursalCorreo} onChange={e => setSucursalCorreo(e.target.value)} className="bg-white rounded-xl text-xs h-9" /></div> : <div><label htmlFor="direccion-manual" className="text-[9px] uppercase font-bold text-gray-500 block mb-1">Dirección (opcional)</label><Input id="direccion-manual" placeholder="Dirección (Calle y altura)" value={direccion} onChange={e => setDireccion(e.target.value)} className="bg-white rounded-xl text-xs h-9" /></div>}
                                 <Input placeholder="Localidad / Ciudad" value={localidad} onChange={e => setLocalidad(e.target.value)} className="bg-white rounded-xl text-xs h-9" />
                                 <Input placeholder="Provincia" value={provincia} onChange={e => setProvincia(e.target.value)} className="bg-white rounded-xl text-xs h-9" />
                                 <Input placeholder="Código Postal" value={codigoPostal} onChange={e => setCodigoPostal(e.target.value)} className="bg-white rounded-xl text-xs h-9" />

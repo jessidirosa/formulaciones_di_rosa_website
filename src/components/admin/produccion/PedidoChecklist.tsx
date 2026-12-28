@@ -1,9 +1,10 @@
 "use client"
 
 import { useEffect, useRef, useState } from "react"
-import { CheckCircle2, Loader2, History, UserRound } from "lucide-react"
+import { CheckCircle2, Loader2, History, UserRound, CalendarDays, PauseCircle, RotateCcw } from "lucide-react"
+import { useRouter } from "next/navigation"
 import { toast } from "sonner"
-import type { PedidoChecklist as Pedido, Responsable, Actividad, ItemChecklist } from "@/lib/produccion"
+import type { PedidoChecklist as Pedido, Responsable, Actividad, ItemChecklist, EstadoInterno } from "@/lib/produccion"
 import type { TransporteNotas } from "@/lib/notas-produccion"
 import NotasInternasPedido from "./NotasInternasPedido"
 import EtiquetasPedido from "./EtiquetasPedido"
@@ -11,6 +12,7 @@ import ImprimirPedidos from "./ImprimirPedidos"
 import type { TransporteEtiquetas } from "@/lib/etiquetas-produccion"
 
 type DemoTransport = {
+    estado: (pedidoId: number, estado: EstadoInterno | null) => Promise<void>
     marcar: (pedidoId: number, itemId: number, preparado: boolean) => Promise<ItemChecklist["preparacion"]>
     asignar: (pedidoId: number, responsableId: number | null) => Promise<void>
     notas: TransporteNotas
@@ -19,6 +21,13 @@ type DemoTransport = {
     historial: (pedidoId: number, antes?: number) => Promise<{ actividades: Actividad[]; hayMas: boolean }>
 }
 export default function PedidoChecklist({ pedido, equipo, transport }: { pedido: Pedido; equipo: Responsable[]; transport?: DemoTransport }) {
+    const router = useRouter()
+    const [cambiandoEstado, setCambiandoEstado] = useState(false)
+    const estadoGuardando = useRef(false)
+    const [estadoLocal, setEstadoLocal] = useState(pedido.estadoInterno)
+    useEffect(() => { setEstadoLocal(pedido.estadoInterno) }, [pedido.estadoInterno])
+    const finalizado = estadoLocal === "FINALIZADO"
+    const espera = estadoLocal === "EN_ESPERA"
     const [responsableId, setResponsableId] = useState(pedido.responsableId)
     const [asignando, setAsignando] = useState(false)
     const asignandoRef = useRef(false)
@@ -85,8 +94,26 @@ export default function PedidoChecklist({ pedido, equipo, transport }: { pedido:
     }, [pedido.items])
     const completos = items.filter(i => i.preparacion).length
 
+    async function cambiarEstado(nuevo: EstadoInterno | null) {
+        if (estadoGuardando.current || pendientes.current.size) return
+        if (nuevo === "FINALIZADO" && completos < items.length && !window.confirm("¿Confirmás que todos los productos del pedido están preparados? Se marcarán las líneas que faltan y el pedido pasará a Finalizados.")) return
+        estadoGuardando.current = true; setCambiandoEstado(true)
+        try {
+            if (transport) await transport.estado(pedido.id, nuevo)
+            else {
+                const res = await fetch("/api/admin/produccion/estado", { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ pedidoId: pedido.id, estado: nuevo, estadoActual: estadoLocal, itemIds: items.map(i => i.id) }) })
+                if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error ?? "No se guardó el cambio.")
+            }
+            setEstadoLocal(nuevo)
+            toast.success(nuevo === "FINALIZADO" ? "Pedido finalizado en producción." : nuevo === "EN_ESPERA" ? "En espera: no se imprimirá." : "Pedido devuelto a producción.")
+            if (!transport) router.refresh()
+            if (historialAbierto) void cargarHistorial()
+        } catch (e) { toast.error(e instanceof Error ? e.message : "No se guardó el cambio."); if (!transport) router.refresh() }
+        finally { estadoGuardando.current = false; setCambiandoEstado(false) }
+    }
+
     async function marcar(id: number, preparado: boolean) {
-        if (pendientes.current.has(id)) return
+        if (pendientes.current.has(id) || finalizado || estadoGuardando.current) return
         const anterior = items.find(i => i.id === id)?.preparacion ?? null
         pendientes.current.add(id)
         setGuardando(new Set(pendientes.current))
@@ -125,7 +152,7 @@ export default function PedidoChecklist({ pedido, equipo, transport }: { pedido:
                     <div className="min-w-0">
                         <h2 className="font-bold text-lg text-[#3A4031]">{pedido.numero}</h2>
                         <p className="text-sm text-gray-600 break-words">{[pedido.nombreCliente, pedido.apellidoCliente].filter(Boolean).join(" ") || "Sin nombre"}</p>
-                        <p className="text-xs text-gray-600 mt-1">Entrega estimada: {fecha}</p>
+                        <div className="mt-2 flex items-center gap-2 text-[#354631] bg-[#E9EEE2] rounded-lg px-3 py-2 w-fit"><CalendarDays size={19} className="shrink-0"/><div><p className="text-xs font-semibold">Entrega estimada</p><p className="text-lg font-bold leading-tight tabular-nums">{fecha}</p></div></div>
                     </div>
                     <span className={`shrink-0 rounded-full px-3 py-1.5 text-xs font-semibold ${completos === items.length ? "bg-emerald-100 text-emerald-800" : "bg-white border border-[#D6D6C2] text-[#4A5D45]"}`}>
                         {completos}/{items.length} preparados
@@ -133,7 +160,14 @@ export default function PedidoChecklist({ pedido, equipo, transport }: { pedido:
                 </div>
                 <div className="flex justify-between gap-2 items-start">
                     <EtiquetasPedido pedidoId={pedido.id} iniciales={pedido.etiquetasProduccion} transporte={transport?.etiquetas} />
-                    <div className="mt-3 shrink-0"><ImprimirPedidos individual href={`/api/admin/produccion/pdf?pedidoId=${pedido.id}`} generar={transport ? () => transport.imprimir(pedido.id) : undefined} /></div>
+                    <div className="mt-3 shrink-0"><ImprimirPedidos individual disabled={espera || finalizado || cambiandoEstado} href={`/api/admin/produccion/pdf?pedidoId=${pedido.id}`} generar={transport ? () => transport.imprimir(pedido.id) : undefined} /></div>
+                </div>
+                <div className="flex flex-wrap gap-2 items-center mt-3">
+                    {espera && <span className="rounded-md bg-amber-100 text-amber-900 px-2 py-1 text-xs font-semibold">En espera · no imprimir</span>}
+                    {finalizado && <span className="rounded-md bg-emerald-100 text-emerald-900 px-2 py-1 text-xs font-semibold">Finalizado · falta embalaje/entrega</span>}
+                    {!finalizado && <button type="button" disabled={cambiandoEstado || guardando.size > 0 || items.some(i => i.cantidad <= 0)} onClick={() => cambiarEstado("FINALIZADO")} className="flex gap-1.5 items-center rounded-lg bg-[#4A5D45] px-3 py-2 text-xs font-semibold text-white disabled:opacity-50"><CheckCircle2 size={16}/> Finalizar preparación</button>}
+                    <button type="button" disabled={cambiandoEstado || guardando.size > 0} onClick={() => cambiarEstado(espera || finalizado ? null : "EN_ESPERA")} className="flex gap-1.5 items-center rounded-lg border bg-white px-3 py-2 text-xs font-semibold text-[#4A5D45] disabled:opacity-50">{espera || finalizado ? <><RotateCcw size={15}/> {finalizado ? "Reabrir pedido" : "Quitar espera"}</> : <><PauseCircle size={16}/> Poner en espera</>}</button>
+                    {cambiandoEstado && <Loader2 size={16} className="animate-spin" aria-label="Guardando estado interno"/>}
                 </div>
                 <label className="flex items-center gap-2 mt-3 text-sm text-[#4A5D45] font-medium">
                     <UserRound size={16} className="shrink-0" />
@@ -158,7 +192,7 @@ export default function PedidoChecklist({ pedido, equipo, transport }: { pedido:
                     return (
                         <li key={i.id} className={hecho ? "bg-[#F5F8F1]" : ""}>
                             <label className="flex items-start gap-3 px-4 sm:px-5 py-3 cursor-pointer">
-                                <input type="checkbox" checked={hecho} disabled={saving || i.cantidad <= 0}
+                                <input type="checkbox" checked={hecho} disabled={saving || i.cantidad <= 0 || finalizado || cambiandoEstado}
                                     onChange={e => marcar(i.id, e.target.checked)}
                                     aria-label={`Preparado: ${i.nombreProducto}, ${i.cantidad} unidades`}
                                     className="h-6 w-6 mt-0.5 shrink-0 accent-[#4A5D45] rounded cursor-pointer disabled:opacity-50" />
@@ -177,7 +211,7 @@ export default function PedidoChecklist({ pedido, equipo, transport }: { pedido:
                     )
                 })}
             </ul>
-            {completos === items.length && <p className="border-t border-[#E3E5DC] bg-emerald-50 p-3 text-sm text-emerald-800 text-center font-semibold">Checklist completo · estado comercial sin cambios</p>}
+            {!finalizado && completos === items.length && <p className="border-t border-[#E3E5DC] bg-emerald-50 p-3 text-sm text-emerald-800 text-center font-semibold">Checklist completo · estado comercial sin cambios</p>}
             <div className="border-t border-[#E3E5DC] px-4 py-3 space-y-3">
                 <NotasInternasPedido pedidoId={pedido.id} pendientesIniciales={pedido.notasInternasPendientes}
                     transporte={transport?.notas} alCambiar={() => { if (historialAbierto) void cargarHistorial() }} />
