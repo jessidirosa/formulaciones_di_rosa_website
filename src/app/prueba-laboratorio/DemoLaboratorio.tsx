@@ -157,7 +157,7 @@ export default function DemoLaboratorio() {
             g.unidades += i.cantidad; if (!g.pedidos.includes(p.id)) g.pedidos.push(p.id)
             map.set(clave, g)
         }
-        return [...map.values()].sort((a, b) => b.unidades - a.unidades || a.nombre.localeCompare(b.nombre))
+        return [...map.values()].sort((a, b) => a.nombre.localeCompare(b.nombre, "es", { sensitivity: "accent" }) || a.nombre.localeCompare(b.nombre, "es") || a.id - b.id)
     }, [filtrado, term])
     const cambiarVista = (v: "pedidos" | "productos" | "panel" | "finalizados") => { setVista(v); setGrupo(null); setQ("") }
 
