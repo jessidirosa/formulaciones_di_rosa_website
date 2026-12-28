@@ -171,7 +171,7 @@ export async function listarGruposProduccion({ pagina, search, responsable, etiq
     const actual = paginaValida(pagina, total, GRUPOS_POR_PAGINA)
     const rows = await prisma.$queryRaw<(Omit<GrupoProduccion, "cantidad" | "pedidos"> & { cantidad: bigint; pedidos: bigint })[]>`
         SELECT * FROM (${grupos}) g
-        ORDER BY cantidad DESC, "nombreProducto" ASC, referencia ASC
+        ORDER BY lower("nombreProducto") COLLATE "es-x-icu" ASC, "nombreProducto" COLLATE "es-x-icu" ASC, referencia ASC
         LIMIT ${GRUPOS_POR_PAGINA} OFFSET ${(actual - 1) * GRUPOS_POR_PAGINA}
     `
     return {
