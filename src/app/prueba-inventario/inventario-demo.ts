@@ -1,6 +1,6 @@
 // Inventory interactions for the fictional preview. No database or production services.
 import { compraValida, decimal, factorPrecio, type CompraNueva } from "./precios-demo"
-import type { Compra, InsumoBase, Movimiento, Unidad } from "./modelo-demo"
+import type { Compra, InsumoBase, Movimiento, Unidad, TipoInsumo } from "./modelo-demo"
 
 export function normalizarBusqueda(s:string) {
     return s.normalize("NFD").replace(/[\u0300-\u036f]/g,"").toLocaleLowerCase("es").trim().replace(/\s+/g," ")
@@ -28,17 +28,25 @@ export function esFaltante(insumo:Pick<InsumoBase,"stock"|"minimo">) {
     return estado==="Agotado"||estado==="Bajo mínimo"
 }
 
-// Look at all matches before applying stock filters. Hidden matches must not offer duplicate creation.
-export function buscarInventario<T extends Pick<InsumoBase,"nombre"|"codigo"|"tipo"|"stock"|"minimo">>(insumos:T[],q:string,filtro:string) {
+type Buscable=Pick<InsumoBase,"nombre"|"codigo"|"tipo"|"articulo"|"nombreComercial">
+export function textoInsumo(i:Buscable) {
+    return normalizarBusqueda([i.nombre,i.codigo,i.tipo,i.articulo,i.nombreComercial].filter(Boolean).join(" "))
+}
+export function filtroInsumo(q:string) {
     const terminos=normalizarBusqueda(q).split(" ").filter(Boolean)
-    const encontrados=insumos.filter(i=>{
-        const texto=normalizarBusqueda(i.nombre+" "+i.codigo+" "+i.tipo)
-        const palabras=texto.split(" ")
+    return (i:Buscable)=>{
+        if(!terminos.length)return true
+        const texto=textoInsumo(i), palabras=texto.split(" ")
         return terminos.every(t=>t.length===1?palabras.some(p=>p.startsWith(t)):texto.includes(t))
-    })
-    const lista=encontrados.filter(i=>filtro==="faltantes"?esFaltante(i):filtro==="sin-contar"?i.stock==null:true)
+    }
+}
+
+// Look at all matches before applying both independent filters.
+export function buscarInventario<T extends Buscable & Pick<InsumoBase,"stock"|"minimo">>(insumos:T[],q:string,filtro:string,tipo:TipoInsumo|""="") {
+    const encontrados=insumos.filter(filtroInsumo(q))
+    const lista=encontrados.filter(i=>(!tipo||i.tipo===tipo)&&(filtro==="faltantes"?esFaltante(i):filtro==="sin-contar"?i.stock==null:true))
     const nombre=q.trim().replace(/\s+/g," ")
-    return { encontrados,lista,nombreNuevo:terminos.length&&nombre.length<=120&&!encontrados.length?nombre:null }
+    return { encontrados,lista,nombreNuevo:nombre.length>0&&nombre.length<=120&&!encontrados.length?nombre:null }
 }
 
 type RegistroCompra={compra:Compra;movimiento:Movimiento|null}

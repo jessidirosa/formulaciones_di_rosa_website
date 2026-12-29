@@ -5,16 +5,18 @@ import { boton,campo } from "@/components/admin/laboratorio/estilos"
 import { Ayuda,Campo,enviar,panel,secundario } from "./DemoCampos"
 import { DecimalCampo } from "./DemoDecimal"
 import DemoFormularioCompra from "./DemoFormularioCompra"
+import DemoIdentificacionInsumo,{leerIdentificacion,type Identificacion} from "./DemoIdentificacionInsumo"
 import DemoAvisoReposicion from "./DemoAvisoReposicion"
 import { estadoStock, leerAvisoReposicion } from "./inventario-demo"
 import { cantidad,money,numeroValido,type Compra,type CompraNueva,type Insumo,type Movimiento } from "./modelo-demo"
 import { decimal,precioFinal,precioNeto,resumenPrecios,unidadPrecio } from "./precios-demo"
 
-type Props={insumo:Insumo;proveedores:string[];compras:Compra[];movimientos:Movimiento[];guardarCompra:(c:CompraNueva,recibida:boolean)=>void;guardarMovimiento:(m:Movimiento)=>void;guardarAviso:(minimo:number|null)=>void;abrirPreparados:()=>void;notificar:(s:string,e?:boolean)=>void}
+type Props={insumo:Insumo;proveedores:string[];compras:Compra[];movimientos:Movimiento[];guardarCompra:(c:CompraNueva,recibida:boolean)=>void;guardarMovimiento:(m:Movimiento)=>void;guardarAviso:(minimo:number|null)=>void;guardarIdentificacion:(datos:Identificacion)=>void;abrirPreparados:()=>void;notificar:(s:string,e?:boolean)=>void}
 const fecha=(v:string)=>v.split("-").reverse().join("/")
-export default function DemoDetalleInsumo({insumo:i,proveedores,compras,movimientos,guardarCompra,guardarMovimiento,guardarAviso,abrirPreparados,notificar}:Props) {
+export default function DemoDetalleInsumo({insumo:i,proveedores,compras,movimientos,guardarCompra,guardarMovimiento,guardarAviso,guardarIdentificacion,abrirPreparados,notificar}:Props) {
     const [mostrarCompra,setMostrarCompra]=useState(false)
     const [editarAviso,setEditarAviso]=useState(false)
+    const [editarDatos,setEditarDatos]=useState(false)
     const resumen=resumenPrecios(compras,i.referencia)
     const unidad=unidadPrecio(i.unidad)
     const ultima=resumen.ultimo
@@ -23,6 +25,13 @@ export default function DemoDetalleInsumo({insumo:i,proveedores,compras,movimien
     const precioCompra=(c:Compra|null)=>c?money(precioFinal(c)):"Pendiente"
     return <>
         <div className="flex flex-wrap gap-3 justify-between items-start"><div><h2 className="text-xl font-semibold break-words">{i.nombre}</h2><p className="text-sm text-gray-600">{i.tipo} · Stock en {i.unidad} · Precios por {unidad}</p></div><button className={boton} onClick={()=>setMostrarCompra(v=>!v)}>{mostrarCompra?"Cerrar formulario":"+ Registrar compra"}</button></div>
+        {(i.tipo==="Envase"||i.unidad!=="u")&&<div className="flex flex-wrap gap-2 items-center text-sm">
+            <span className="text-gray-600 break-words">{i.tipo==="Envase"?[i.articulo&&"Art. "+i.articulo,i.nombreComercial].filter(Boolean).join(" · ")||"Sin artículo ni nombre comercial":i.densidad==null?"Densidad sin configurar":`Densidad: ${cantidad(i.densidad)} g/ml`}</span>
+            <button type="button" className="underline text-[#4A5D45]" onClick={()=>setEditarDatos(v=>!v)}>{editarDatos?"Cerrar datos":"Editar datos del insumo"}</button>
+        </div>}
+        {editarDatos&&<section className={panel}><form className="space-y-3" onSubmit={e=>enviar(e,d=>{const datos=leerIdentificacion(d,i.tipo,i.unidad);if(!datos){notificar("Revisá los datos del insumo.",true);return}guardarIdentificacion(datos);setEditarDatos(false)})}>
+            <DemoIdentificacionInsumo {...i}/><div className="flex gap-2"><button className={boton}>Guardar datos</button><button type="button" className={secundario} onClick={()=>setEditarDatos(false)}>Cancelar</button></div>
+        </form></section>}
         <div className="grid grid-cols-2 lg:grid-cols-4 gap-2">
             <div className="bg-white border rounded-xl p-3"><p className="text-xs text-gray-600">Stock ({i.unidad})</p><p className="font-semibold break-words">{cantidad(i.stock)} · {estadoStock(i)}</p><p className="text-xs text-gray-600 mt-1">{i.minimo==null?"Sin aviso de reposición":`Aviso al quedar ${cantidad(i.minimo)} ${i.unidad}`}</p><button type="button" className="text-xs underline text-[#4A5D45] mt-1" onClick={()=>setEditarAviso(v=>!v)}>{editarAviso?"Cerrar aviso":"Configurar aviso"}</button></div>
             <div className="bg-white border rounded-xl p-3"><p className="text-xs text-gray-600">Última compra / {unidad}</p><p className="text-lg font-semibold">{precioCompra(ultima)}</p>{ultima&&<p className="text-xs text-gray-600 break-words">{ultima.proveedor} · {fecha(ultima.fecha)}</p>}</div>

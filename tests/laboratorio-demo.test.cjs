@@ -15,7 +15,7 @@ test("new demo insumo can be referenced by a new multi-component formula and reu
     const d=datosIniciales()
     const nuevo={codigo:siguienteCodigo("I",d.insumos),nombre:"Insumo ficticio C",tipo:"Materia prima",unidad:"g",stock:null,minimo:10,costo:4}
     d.insumos.push(nuevo)
-    const formula={codigo:siguienteCodigo("F",d.formulas),nombre:"Ficha ficticia B",lote:100,unidad:"g",componentes:[{insumoCodigo:d.insumos[0].codigo,cantidad:40},{insumoCodigo:nuevo.codigo,cantidad:60}],revisada:true}
+    const formula={codigo:siguienteCodigo("F",d.formulas),nombre:"Ficha ficticia B",lote:100,unidad:"g",componentes:[{insumoCodigo:d.insumos[0].codigo,cantidad:40,unidad:"g"},{insumoCodigo:nuevo.codigo,cantidad:60,unidad:"g"}],revisada:true}
     assert.equal(validarFormula(formula,d.insumos),null)
     assert.equal(costoLote(formula,d.insumos),720)
     d.formulas.push(formula)
@@ -29,7 +29,7 @@ test("new demo insumo can be referenced by a new multi-component formula and reu
 })
 test("demo rejects unknown, duplicate, packaging-as-ingredient and invalid quantities",()=>{
     const d=datosIniciales(), f=d.formulas[0]
-    for(const componentes of [[],[{insumoCodigo:"DESCONOCIDO",cantidad:1}],[{insumoCodigo:"DEMO-I02",cantidad:2}],[{insumoCodigo:"DEMO-I01",cantidad:0}],[...f.componentes,...f.componentes]]){
+    for(const componentes of [[],[{insumoCodigo:"DESCONOCIDO",cantidad:1,unidad:"g"}],[{insumoCodigo:"DEMO-I02",cantidad:2,unidad:"u"}],[{insumoCodigo:"DEMO-I01",cantidad:0,unidad:"g"}],[...f.componentes,...f.componentes]]){
         assert.ok(validarFormula({...f,componentes},d.insumos))
         assert.equal(costoLote({...f,componentes},d.insumos),null)
     }
@@ -41,9 +41,9 @@ test("demo cost remains unconfirmed if quantities, formula, packaging or units a
     assert.equal(desglosarCosto({...p,revisada:false},d.formulas,d.insumos).total,null)
     assert.equal(desglosarCosto(p,[{...d.formulas[0],revisada:false}],d.insumos).total,null)
     assert.equal(desglosarCosto({...p,unidad:"ml"},d.formulas,d.insumos).total,null)
-    assert.equal(desglosarCosto({...p,envaseCodigo:"DEMO-I01"},d.formulas,d.insumos).total,null)
-    assert.equal(desglosarCosto({...p,unidadesEnvase:1.5},d.formulas,d.insumos).total,null)
-    assert.equal(desglosarCosto(p,d.formulas,d.insumos.map(i=>i.codigo===p.envaseCodigo?{...i,costo:null}:i)).total,null)
+    assert.equal(desglosarCosto({...p,envases:[{insumoCodigo:"DEMO-I01",cantidad:1}]},d.formulas,d.insumos).total,null)
+    assert.equal(desglosarCosto({...p,envases:[{insumoCodigo:"DEMO-I02",cantidad:1.5}]},d.formulas,d.insumos).total,null)
+    assert.equal(desglosarCosto(p,d.formulas,d.insumos.map(i=>i.codigo===p.envases[0].insumoCodigo?{...i,costo:null}:i)).total,null)
 })
 
 test("one prepared-product card validates all sizes instead of saving unrelated records",()=>{
@@ -73,7 +73,7 @@ const {insumosConCosto}=require("../src/app/prueba-inventario/modelo-demo.ts")
 test("Argentina decimal notation accepts subgram quantities without treating comma as thousands",()=>{
     for(const [s,n] of [["0,1",0.1],["0.1",0.1],["0,000001",0.000001],[",025",0.025],["12000",12000]])assert.equal(decimal(s),n)
     for(const s of ["","0,","1.000,25","1,000.25","1e3","-1","0,0000001","a"])assert.ok(Number.isNaN(decimal(s)))
-    const d=datosIniciales(),f={...d.formulas[0],componentes:[{insumoCodigo:"DEMO-I01",cantidad:decimal("0,1")}]}
+    const d=datosIniciales(),f={...d.formulas[0],componentes:[{insumoCodigo:"DEMO-I01",cantidad:decimal("0,1"),unidad:"g"}]}
     assert.equal(validarFormula(f,d.insumos),null)
     assert.ok(Math.abs(costoLote(f,d.insumos)-1.2)<1e-9)
     assert.equal(numeroValido(decimal("0,1"),"u"),false)
@@ -239,4 +239,76 @@ test("optional replenishment threshold never treats unknown stock as low or hide
     const d=datosIniciales()
     const items=[{...d.bases[0],stock:0,minimo:null},{...d.bases[1],stock:1,minimo:null},{...d.bases[2],stock:null,minimo:100}]
     assert.deepEqual(buscarInventario(items,"","faltantes").lista.map(i=>i.codigo),[items[0].codigo])
+})
+
+const {resolverComponente,convertirCantidad}=require("../src/app/prueba-inventario/conversion-demo.ts")
+const {costoEnvases}=require("../src/app/prueba-inventario/modelo-demo.ts")
+test("inventory types and stock filters are independent; search includes commercial name and article without duplicates",()=>{
+    const d=datosIniciales()
+    assert.ok(d.bases.every(i=>["Materia prima","Envase"].includes(i.tipo)))
+    const porTipo=buscarInventario(d.bases,"","","Materia prima").lista
+    assert.deepEqual(porTipo.map(v=>v.codigo),["DEMO-I01","DEMO-I03"])
+    assert.deepEqual(buscarInventario(d.bases,"FR30","","Envase").lista.map(v=>v.codigo),["DEMO-I02"])
+    assert.deepEqual(buscarInventario(d.bases,"frAsco de Prueba 30","faltantes","Envase").lista.map(v=>v.codigo),["DEMO-I02"])
+    const oculto=buscarInventario(d.bases,"DEMO-FR30","","Materia prima")
+    assert.equal(oculto.lista.length,0)
+    assert.equal(oculto.nombreNuevo,null)
+    assert.equal(oculto.encontrados.length,1)
+})
+
+test("g and ml conversion requires a confirmed density and does not convert countable units",()=>{
+    assert.equal(convertirCantidad(0.25,"g","g"),0.25)
+    assert.equal(convertirCantidad(2,"ml","g",1.5),3)
+    assert.equal(convertirCantidad(3,"g","ml",1.5),2)
+    for(const densidad of [null,undefined,0,-1,NaN,Infinity])assert.equal(convertirCantidad(1,"g","ml",densidad),null)
+    assert.equal(convertirCantidad(1,"u","g",1),null)
+    assert.equal(convertirCantidad(0.1,"u","u"),null)
+    const d=datosIniciales(),f={...d.formulas[0],componentes:[{insumoCodigo:"DEMO-I01",cantidad:2,unidad:"ml"}]}
+    assert.ok(validarFormula(f,d.insumos))
+    assert.equal(costoLote(f,d.insumos),null)
+    const insumos=d.insumos.map(i=>i.codigo==="DEMO-I01"?{...i,densidad:1.5}:i)
+    assert.equal(costoLote(f,insumos),36)
+})
+test("percentages preserve the numerator and final reference: p/p, p/v, v/v, v/p; other sizes scale materials only",()=>{
+    const d=datosIniciales(),i=d.insumos[0],f=d.formulas[0]
+    const p={...d.presentaciones[1],cantidad:60}
+    const c={insumoCodigo:i.codigo,cantidad:2,unidad:"%",unidadPorcentaje:"g"}
+    const formula={...f,componentes:[c]}
+    assert.deepEqual(resolverComponente(c,formula,i),{cantidad:0.6,unidad:"g"})
+    assert.ok(Math.abs(costoLote(formula,d.insumos)-7.2)<1e-9)
+    assert.ok(Math.abs(desglosarCosto(p,[formula],d.insumos).materiales-14.4)<1e-9)
+    const ml={...f,lote:50,unidad:"ml",componentes:[c]}
+    assert.deepEqual(resolverComponente(c,ml,i),{cantidad:1,unidad:"g"})
+    const v={...c,unidadPorcentaje:"ml",insumoCodigo:d.insumos[2].codigo}
+    assert.deepEqual(resolverComponente(v,ml,d.insumos[2]),{cantidad:1,unidad:"ml"})
+    assert.deepEqual(resolverComponente(v,f,d.insumos[2]),{cantidad:0.6,unidad:"ml"})
+    assert.ok("error" in resolverComponente(v,ml,i))
+    assert.ok("error" in resolverComponente({...c,cantidad:101},f,i))
+    assert.ok("error" in resolverComponente({...c,unidadPorcentaje:undefined},f,i))
+})
+test("percent of a preparation counted in units needs explicit total mass or volume",()=>{
+    const d=datosIniciales(), i=d.insumos[0]
+    const c={insumoCodigo:i.codigo,cantidad:5,unidad:"%",unidadPorcentaje:"g"}
+    const f={...d.formulas[0],unidad:"u",lote:30,componentes:[c]}
+    assert.ok("error" in resolverComponente(c,f,i))
+    assert.equal(costoLote(f,d.insumos),null)
+    const confirmado={...f,basePorcentaje:{cantidad:9,unidad:"g"}}
+    assert.deepEqual(resolverComponente(c,confirmado,i),{cantidad:0.45,unidad:"g"})
+    assert.equal(validarFormula(confirmado,d.insumos),null)
+})
+test("one presentation can have multiple separately purchased packaging parts with independent quantities and prices",()=>{
+    const d=datosIniciales(),p=d.presentaciones[0]
+    const envases=[{insumoCodigo:"DEMO-I02",cantidad:1},{insumoCodigo:"DEMO-I05",cantidad:2}]
+    const nueva={...p,envases}
+    assert.equal(validarPresentacion(nueva,d.formulas,d.insumos),null)
+    assert.deepEqual(desglosarCosto(nueva,d.formulas,d.insumos),{materiales:360,envase:750,total:1110})
+    assert.deepEqual(desglosarCosto({...nueva,cantidad:60},d.formulas,d.insumos),{materiales:720,envase:750,total:1470})
+    assert.equal(costoEnvases([...envases,envases[0]],d.insumos),null)
+    assert.equal(costoEnvases([{...envases[0],cantidad:0.5}],d.insumos),null)
+    assert.equal(costoEnvases([{insumoCodigo:"DEMO-I01",cantidad:1}],d.insumos),null)
+    assert.equal(costoEnvases([],d.insumos),null)
+    assert.equal(desglosarCosto(nueva,d.formulas,d.insumos.map(i=>i.codigo==="DEMO-I05"?{...i,costo:null}:i)).total,null)
+    const conCompra=insumosConCosto(d.bases,[...d.compras,{insumo:"DEMO-I05",proveedor:"Proveedor ejemplo",fecha:"2026-12-20",precio:150,iva:0,incluyeIva:true,cantidad:1,ingresoStock:false}])
+    assert.equal(desglosarCosto(nueva,d.formulas,conCompra).envase,850)
+    assert.equal(desglosarCosto(d.presentaciones[1],d.formulas,conCompra).envase,700)
 })
