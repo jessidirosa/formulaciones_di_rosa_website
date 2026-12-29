@@ -2,8 +2,8 @@
 import type { Unidad } from "./modelo-demo"
 
 export type Precio = { precio: number; iva: number; incluyeIva: boolean }
-export type Compra = Precio & { insumo: string; proveedor: string; fecha: string; cantidad: number | null }
-export type CompraNueva = Omit<Compra,"insumo">
+export type Compra = Precio & { insumo: string; proveedor: string; fecha: string; cantidad: number | null; ingresoStock: boolean }
+export type CompraNueva = Omit<Compra,"insumo"|"ingresoStock">
 
 export const unidadPrecio = (u: Unidad) => u === "g" ? "kg" : u === "ml" ? "litro" : "unidad"
 export const factorPrecio = (u: Unidad) => u === "u" ? 1 : 1000

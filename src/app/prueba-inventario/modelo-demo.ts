@@ -3,7 +3,7 @@ import { factorPrecio, precioFinal, precioValido, type Compra, type Precio } fro
 export type { Compra, CompraNueva, Precio } from "./precios-demo"
 export type Unidad = "g" | "ml" | "u"
 export type TipoInsumo = "Materia prima" | "Excipiente" | "Envase" | "Otro"
-export type InsumoBase = { codigo: string; nombre: string; tipo: TipoInsumo; unidad: Unidad; stock: number | null; minimo: number; referencia: Precio | null }
+export type InsumoBase = { codigo: string; nombre: string; tipo: TipoInsumo; unidad: Unidad; stock: number | null; minimo: number | null; referencia: Precio | null }
 export type Insumo = InsumoBase & { costo: number | null }
 export type Componente = { insumoCodigo: string; cantidad: number }
 export type Formula = { codigo: string; nombre: string; lote: number; unidad: Unidad; componentes: Componente[]; revisada: boolean }
@@ -30,9 +30,9 @@ export function datosIniciales() {
     ]
     const proveedores = ["Proveedor de prueba A", "Proveedor de prueba B"]
     const compras: Compra[] = [
-        {insumo:"DEMO-I01",proveedor:proveedores[0],fecha:"2026-12-20",precio:11000,iva:21,incluyeIva:true,cantidad:0.5},
-        {insumo:"DEMO-I01",proveedor:proveedores[1],fecha:"2026-12-18",precio:12000,iva:21,incluyeIva:true,cantidad:1},
-        {insumo:"DEMO-I01",proveedor:proveedores[0],fecha:"2026-12-05",precio:10000,iva:21,incluyeIva:true,cantidad:0.25},
+        {insumo:"DEMO-I01",proveedor:proveedores[0],fecha:"2026-12-20",ingresoStock:false,precio:11000,iva:21,incluyeIva:true,cantidad:0.5},
+        {insumo:"DEMO-I01",proveedor:proveedores[1],fecha:"2026-12-18",ingresoStock:false,precio:12000,iva:21,incluyeIva:true,cantidad:1},
+        {insumo:"DEMO-I01",proveedor:proveedores[0],fecha:"2026-12-05",ingresoStock:false,precio:10000,iva:21,incluyeIva:true,cantidad:0.25},
     ]
     return { bases, insumos: insumosConCosto(bases,compras), compras, formulas, presentaciones, proveedores }
 }

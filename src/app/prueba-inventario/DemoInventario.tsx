@@ -8,7 +8,7 @@ import DemoPreparados from "./DemoPreparados"
 import DemoDetalleInsumo from "./DemoDetalleInsumo"
 import DemoFormularioCompra from "./DemoFormularioCompra"
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog"
-import { buscarInventario, prepararCompra } from "./inventario-demo"
+import { buscarInventario, esFaltante, estadoStock, prepararCompra } from "./inventario-demo"
 import { factorPrecio, unidadPrecio } from "./precios-demo"
 import { cantidad, datosIniciales, insumosConCosto, money, siguienteCodigo, type Compra, type CompraNueva, type Formula, type InsumoBase, type Movimiento, type Presentacion } from "./modelo-demo"
 
@@ -37,7 +37,7 @@ export default function DemoInventario(){
     const [version,setVersion]=useState(0)
     const insumos=useMemo(()=>insumosConCosto(bases,compras),[bases,compras])
     const seleccionado=insumos.find(i=>i.codigo===codigo)
-    const faltantes=insumos.filter(i=>i.stock!=null&&i.stock<=i.minimo).length
+    const faltantes=insumos.filter(esFaltante).length
     const {lista,encontrados,nombreNuevo}=useMemo(()=>buscarInventario(insumos,q,filtro),[insumos,q,filtro])
     const insumoRapido=compraRapida?.tipo==="existente"?insumos.find(i=>i.codigo===compraRapida.codigo):undefined
     const notificar=(s:string,e=false)=>{setMsg(s);setError(e)}
@@ -46,21 +46,26 @@ export default function DemoInventario(){
     function reiniciar(){const d=datosIniciales();setBases(d.bases);setProveedores(d.proveedores);setFormulas(d.formulas);setPresentaciones(d.presentaciones);setCompras(d.compras);setMovimientos([]);setVersion(v=>v+1);cambiar("inventario")}
     function actualizarStock(codigo:string,stock:number){setBases(prev=>prev.map(i=>i.codigo===codigo?{...i,stock}:i))}
     function asegurarProveedor(nombre:string){setProveedores(prev=>prev.includes(nombre)?prev:[...prev,nombre])}
-    function crearInsumo(i:Omit<InsumoBase,"codigo">,compra:CompraNueva|null,desdeBusqueda=false){
+    function crearInsumo(i:Omit<InsumoBase,"codigo">,compra:CompraNueva|null,recibida:boolean,desdeBusqueda=false){
         const nuevo={...i,codigo:siguienteCodigo("I",bases)}
         if(desdeBusqueda&&!compra)return
         if(compra){
-            const resultado=prepararCompra(nuevo,compra,false)
+            const resultado=prepararCompra(nuevo,compra,recibida)
             if(!resultado.ok){notificar(resultado.mensaje,true);return}
             asegurarProveedor(compra.proveedor)
             setCompras(prev=>[resultado.registro.compra,...prev])
+            if(resultado.registro.movimiento){
+                const movimiento=resultado.registro.movimiento
+                nuevo.stock=movimiento.saldo
+                setMovimientos(prev=>[movimiento,...prev])
+            }
         }
         setBases(prev=>[...prev,nuevo])
         setAlta(false)
         if(desdeBusqueda){
             compraGuardada.current=true;setCompraRapida(null);setCodigo("");setQ(nuevo.nombre);setFiltro("")
         }else setCodigo(nuevo.codigo)
-        notificar("Insumo creado"+(compra?" con su primera compra.":"."))
+        notificar("Insumo creado"+(compra?" con su primera compra"+(recibida?" y entrada al stock.":"."):"."))
     }
     function guardarCompra(codigoInsumo:string,c:CompraNueva,recibida:boolean){
         const insumo=bases.find(i=>i.codigo===codigoInsumo)
@@ -76,7 +81,10 @@ export default function DemoInventario(){
         }
         if(compraRapida)compraGuardada.current=true
         setCompraRapida(null)
-        notificar("Compra de "+insumo.nombre+" registrada. Se actualizaron sus precios y su historial.")
+        notificar("Compra de "+insumo.nombre+" registrada."+(movimiento?" Se sumó al stock.":" Se guardó solo en el historial."))
+    }
+    function guardarAviso(codigoInsumo:string,minimo:number|null){
+        setBases(prev=>prev.map(i=>i.codigo===codigoInsumo?{...i,minimo}:i));notificar(minimo===null?"Aviso de reposición desactivado.":"Aviso de reposición actualizado.")
     }
     function guardarMovimiento(m:Movimiento){
         actualizarStock(m.insumo,m.saldo);setMovimientos(prev=>[m,...prev]);notificar("Movimiento guardado en la demo.")
@@ -99,7 +107,7 @@ export default function DemoInventario(){
             {lista.length>0?<div className="bg-white rounded-xl border divide-y overflow-hidden">{lista.map(i=><div key={i.codigo} className="flex flex-col sm:flex-row sm:items-center gap-2 p-3 sm:p-4">
                 <button type="button" onClick={()=>{setCodigo(i.codigo);setMsg("")}} className="flex items-center justify-between gap-3 text-left min-w-0 flex-1 rounded-lg hover:bg-[#F5F5F0] px-1 py-1" aria-label={"Ver detalle de "+i.nombre}>
                     <div className="min-w-0"><strong className="break-words">{i.nombre}</strong><p className="text-xs text-gray-600">{i.tipo} · Cotizar / {unidadPrecio(i.unidad)}: {money(i.costo==null?null:i.costo*factorPrecio(i.unidad))} (IVA incl.)</p></div>
-                    <div className="text-right shrink-0"><p className="font-semibold">{cantidad(i.stock)} {i.stock!=null?i.unidad:""}</p><p className={"text-xs "+(i.stock==null||i.stock<=i.minimo?"text-amber-800":"text-green-800")}>{i.stock==null?"Pendiente de conteo":i.stock<=i.minimo?"Bajo mínimo":"Disponible"}</p></div><ChevronRight size={17} className="shrink-0 text-gray-500"/>
+                    <div className="text-right shrink-0"><p className="font-semibold">{cantidad(i.stock)} {i.stock!=null?i.unidad:""}</p><p className={"text-xs "+(estadoStock(i)==="Disponible"?"text-green-800":"text-amber-800")}>{estadoStock(i)}</p></div><ChevronRight size={17} className="shrink-0 text-gray-500"/>
                 </button>
                 <button type="button" className={secundario+" w-full sm:w-auto shrink-0"} aria-haspopup="dialog" aria-label={"Registrar compra de "+i.nombre} onClick={e=>abrirCompra({tipo:"existente",codigo:i.codigo},e.currentTarget)}><ShoppingCart size={16}/> Registrar compra</button>
             </div>)}</div>:<div className="bg-white rounded-xl border p-5 space-y-3">
@@ -109,7 +117,7 @@ export default function DemoInventario(){
         </>}
         {vista==="inventario"&&seleccionado&&!alta&&<>
             <div className="flex flex-wrap gap-2 justify-between"><button onClick={()=>{setCodigo("");setMsg("")}} className="underline text-sm">← Volver a inventario</button><button className={secundario} onClick={()=>{setCodigo("");setAlta(true);setMsg("")}}><Plus size={16}/> Nuevo insumo</button></div>
-            <DemoDetalleInsumo key={seleccionado.codigo} insumo={seleccionado} proveedores={proveedores} compras={compras.filter(c=>c.insumo===seleccionado.codigo)} movimientos={movimientos.filter(m=>m.insumo===seleccionado.codigo)} guardarCompra={(c,recibida)=>guardarCompra(seleccionado.codigo,c,recibida)} guardarMovimiento={guardarMovimiento} abrirPreparados={()=>cambiar("preparados")} notificar={notificar}/>
+            <DemoDetalleInsumo key={seleccionado.codigo} insumo={seleccionado} proveedores={proveedores} compras={compras.filter(c=>c.insumo===seleccionado.codigo)} movimientos={movimientos.filter(m=>m.insumo===seleccionado.codigo)} guardarCompra={(c,recibida)=>guardarCompra(seleccionado.codigo,c,recibida)} guardarMovimiento={guardarMovimiento} guardarAviso={minimo=>guardarAviso(seleccionado.codigo,minimo)} abrirPreparados={()=>cambiar("preparados")} notificar={notificar}/>
         </>}
         {vista==="proveedores"&&<div className="grid md:grid-cols-2 gap-3 items-start"><section className={panel}><h2 className="font-semibold">Nuevo proveedor</h2><form className="space-y-3" onSubmit={e=>enviar(e,d=>{const n=String(d.get("nombre")).trim();if(!n||proveedores.some(p=>p.toLowerCase()===n.toLowerCase())){notificar("Ese proveedor ya existe o el nombre está vacío.",true);return}setProveedores(p=>[...p,n]);notificar("Proveedor creado.")})}><Campo nombre="Nombre"><input required name="nombre" className={campo}/></Campo><button className={boton}>Crear proveedor</button></form></section><section className={panel}><h2 className="font-semibold">Proveedores</h2>{proveedores.map(p=><div key={p} className="border-t pt-2"><p className="font-semibold text-sm">{p}</p><p className="text-sm text-gray-600">{compras.filter(c=>c.proveedor===p).length} compras</p><div className="flex flex-wrap gap-2 mt-2">{insumos.filter(i=>compras.some(c=>c.proveedor===p&&c.insumo===i.codigo)).map(i=><button key={i.codigo} className="text-sm underline text-[#4A5D45]" onClick={()=>{cambiar("inventario");setCodigo(i.codigo)}}>{i.nombre}</button>)}</div></div>)}</section></div>}
         <Dialog open={compraRapida!==null} onOpenChange={abierto=>{if(!abierto)setCompraRapida(null)}}>
@@ -123,7 +131,7 @@ export default function DemoInventario(){
                     <DialogTitle>{compraRapida?.tipo==="nuevo"?"Nuevo insumo y primera compra":"Registrar compra"}</DialogTitle>
                     <DialogDescription className="break-words">{compraRapida?.tipo==="nuevo"?"Completá los datos básicos y la primera compra.":insumoRapido?.nombre??"Insumo"}</DialogDescription>
                 </DialogHeader>
-                {compraRapida?.tipo==="nuevo"?<DemoAltaInsumo key="alta-rapida" existentes={bases} proveedores={proveedores} nombreInicial={compraRapida.nombre} primeraObligatoria crear={(i,c)=>crearInsumo(i,c,true)} cancelar={()=>setCompraRapida(null)}/>:insumoRapido?<DemoFormularioCompra key={insumoRapido.codigo} insumo={insumoRapido} proveedores={proveedores} guardar={(c,recibida)=>guardarCompra(insumoRapido.codigo,c,recibida)} cancelar={()=>setCompraRapida(null)}/>:null}
+                {compraRapida?.tipo==="nuevo"?<DemoAltaInsumo key="alta-rapida" existentes={bases} proveedores={proveedores} nombreInicial={compraRapida.nombre} primeraObligatoria crear={(i,c,recibida)=>crearInsumo(i,c,recibida,true)} cancelar={()=>setCompraRapida(null)}/>:insumoRapido?<DemoFormularioCompra key={insumoRapido.codigo} insumo={insumoRapido} proveedores={proveedores} guardar={(c,recibida)=>guardarCompra(insumoRapido.codigo,c,recibida)} cancelar={()=>setCompraRapida(null)}/>:null}
             </DialogContent>
         </Dialog>
         {/* Keep the prepared-product draft while creating missing inventory items. */}

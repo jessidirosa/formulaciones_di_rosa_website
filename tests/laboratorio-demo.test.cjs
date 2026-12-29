@@ -148,7 +148,7 @@ test("price field understands Argentine thousands without changing quantity pars
     assert.ok(Number.isNaN(decimalPrecio("12.34")))
 })
 
-const {buscarInventario,nombreDuplicado,prepararCompra}=require("../src/app/prueba-inventario/inventario-demo.ts")
+const {buscarInventario,nombreDuplicado,prepararCompra,leerAvisoReposicion,estadoStock,esFaltante}=require("../src/app/prueba-inventario/inventario-demo.ts")
 
 test("inventory search tolerates accents, case and spaces, and preserves distinct records",()=>{
     const d=datosIniciales()
@@ -174,9 +174,10 @@ test("only an unmatched nonempty query offers creation; stock filters cannot hid
 test("quick purchase attaches only to the selected insumo and updates only its stock when received",()=>{
     const d=datosIniciales()
     const c={proveedor:"Proveedor de prueba B",fecha:"2026-12-20",precio:20000,iva:21,incluyeIva:false,cantidad:0.25}
-    const res=prepararCompra(d.bases[0],c,true)
+    const res=prepararCompra(d.bases[0],c)
     assert.equal(res.ok,true)
     assert.equal(res.registro.compra.insumo,"DEMO-I01")
+    assert.equal(res.registro.compra.ingresoStock,true)
     assert.equal(res.registro.movimiento.insumo,"DEMO-I01")
     assert.equal(res.registro.movimiento.cantidad,250)
     assert.equal(res.registro.movimiento.saldo,1000)
@@ -187,20 +188,33 @@ test("quick purchase attaches only to the selected insumo and updates only its s
     const sinRecibir=prepararCompra(d.bases[0],c,false)
     assert.equal(sinRecibir.ok,true)
     assert.equal(sinRecibir.registro.movimiento,null)
-    assert.equal(prepararCompra(d.bases[2],c,true).ok,false)
+    assert.equal(sinRecibir.registro.compra.ingresoStock,false)
+    const inicial=prepararCompra(d.bases[2],c)
+    assert.equal(inicial.ok,true)
+    assert.equal(inicial.registro.movimiento.saldo,250)
+    assert.equal(inicial.registro.movimiento.cantidad,250)
+    assert.equal(prepararCompra(d.bases[0],{...c,cantidad:null},false).registro.movimiento,null)
     assert.equal(prepararCompra(d.bases[0],{...c,cantidad:null},true).ok,false)
     assert.equal(prepararCompra(d.bases[1],c,true).ok,false)
     assert.equal(prepararCompra({...d.bases[0],stock:999999999999},c,true).ok,false)
 })
 
-test("first purchase from an unmatched search creates a linked price history, never invents physical stock",()=>{
+test("first purchase from an unmatched search can start stock or save only the linked price history",()=>{
     const d=datosIniciales()
     const nombre=buscarInventario(d.bases,"Insumo ficticio nuevo","").nombreNuevo
-    const nuevo={codigo:siguienteCodigo("I",d.bases),nombre,tipo:"Materia prima",unidad:"g",stock:null,minimo:0,referencia:null}
+    const nuevo={codigo:siguienteCodigo("I",d.bases),nombre,tipo:"Materia prima",unidad:"g",stock:null,minimo:null,referencia:null}
     const c={proveedor:"Proveedor nuevo",fecha:"2026-12-20",precio:10000,iva:21,incluyeIva:false,cantidad:0.1}
     const resultado=prepararCompra(nuevo,c,false)
     assert.equal(resultado.ok,true)
     assert.equal(resultado.registro.compra.insumo,nuevo.codigo)
+    assert.equal(resultado.registro.compra.ingresoStock,false)
+    const entrada=prepararCompra(nuevo,c)
+    assert.equal(entrada.ok,true)
+    assert.equal(entrada.registro.compra.ingresoStock,true)
+    assert.equal(entrada.registro.movimiento.saldo,100)
+    const siguiente=prepararCompra({...nuevo,stock:entrada.registro.movimiento.saldo},{...c,cantidad:0.025})
+    assert.equal(siguiente.registro.movimiento.saldo,125)
+    assert.ok(d.compras.every(c=>c.ingresoStock===false))
     assert.equal(resultado.registro.movimiento,null)
     const insumos=insumosConCosto([...d.bases,nuevo],[resultado.registro.compra,...d.compras])
     assert.equal(insumos.at(-1).stock,null)
@@ -209,4 +223,20 @@ test("first purchase from an unmatched search creates a linked price history, ne
     assert.equal(buscarInventario(insumos,nombre,"").lista.length,1)
     assert.equal(resumenPrecios([resultado.registro.compra],nuevo.referencia).ultimo.proveedor,"Proveedor nuevo")
     assert.equal(prepararCompra(nuevo,{...c,proveedor:""},false).ok,false)
+})
+
+test("optional replenishment threshold never treats unknown stock as low or hides zero stock",()=>{
+    assert.equal(leerAvisoReposicion("","g"),null)
+    assert.equal(leerAvisoReposicion("   ","ml"),null)
+    assert.equal(leerAvisoReposicion("0,1","g"),0.1)
+    assert.equal(leerAvisoReposicion("0","u"),0)
+    assert.ok(Number.isNaN(leerAvisoReposicion("-1","g")))
+    assert.ok(Number.isNaN(leerAvisoReposicion("0,1","u")))
+    for(const [stock,minimo,estado,faltante] of [[null,10,"Pendiente de conteo",false],[0,null,"Agotado",true],[0,10,"Agotado",true],[10,null,"Disponible",false],[10,10,"Bajo mínimo",true],[9,10,"Bajo mínimo",true],[11,10,"Disponible",false]]){
+        assert.equal(estadoStock({stock,minimo}),estado)
+        assert.equal(esFaltante({stock,minimo}),faltante)
+    }
+    const d=datosIniciales()
+    const items=[{...d.bases[0],stock:0,minimo:null},{...d.bases[1],stock:1,minimo:null},{...d.bases[2],stock:null,minimo:100}]
+    assert.deepEqual(buscarInventario(items,"","faltantes").lista.map(i=>i.codigo),[items[0].codigo])
 })
