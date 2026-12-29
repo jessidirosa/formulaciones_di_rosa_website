@@ -147,3 +147,66 @@ test("price field understands Argentine thousands without changing quantity pars
     assert.ok(Number.isNaN(decimalPrecio("1.00.000")))
     assert.ok(Number.isNaN(decimalPrecio("12.34")))
 })
+
+const {buscarInventario,nombreDuplicado,prepararCompra}=require("../src/app/prueba-inventario/inventario-demo.ts")
+
+test("inventory search tolerates accents, case and spaces, and preserves distinct records",()=>{
+    const d=datosIniciales()
+    const bases=[...d.bases,{...d.bases[0],codigo:"DEMO-NEW",nombre:"Insumo fictício Café"}]
+    assert.deepEqual(buscarInventario(bases,"  CAFE   FICTICIO ","").lista.map(i=>i.codigo),["DEMO-NEW"])
+    assert.deepEqual(buscarInventario(bases,"demo-i01","").lista.map(i=>i.codigo),["DEMO-I01"])
+    assert.equal(buscarInventario(bases,"","").lista.length,bases.length)
+    assert.equal(nombreDuplicado(bases,"  INSUMO FICTICIO   CAFE "),true)
+    assert.equal(nombreDuplicado(bases,"Insumo ficticio Café distinto"),false)
+})
+
+test("only an unmatched nonempty query offers creation; stock filters cannot hide duplicate inputs",()=>{
+    const d=datosIniciales(),b=d.bases
+    const oculto=buscarInventario(b,"Insumo de muestra A","faltantes")
+    assert.equal(oculto.encontrados.length,1)
+    assert.equal(oculto.lista.length,0)
+    assert.equal(oculto.nombreNuevo,null)
+    assert.equal(buscarInventario(b,"  Insumo nuevo   prueba ","").nombreNuevo,"Insumo nuevo prueba")
+    assert.equal(buscarInventario(b,"   ","").nombreNuevo,null)
+    assert.equal(buscarInventario(b,"x".repeat(121),"").nombreNuevo,null)
+})
+
+test("quick purchase attaches only to the selected insumo and updates only its stock when received",()=>{
+    const d=datosIniciales()
+    const c={proveedor:"Proveedor de prueba B",fecha:"2026-12-20",precio:20000,iva:21,incluyeIva:false,cantidad:0.25}
+    const res=prepararCompra(d.bases[0],c,true)
+    assert.equal(res.ok,true)
+    assert.equal(res.registro.compra.insumo,"DEMO-I01")
+    assert.equal(res.registro.movimiento.insumo,"DEMO-I01")
+    assert.equal(res.registro.movimiento.cantidad,250)
+    assert.equal(res.registro.movimiento.saldo,1000)
+    const costos=insumosConCosto(d.bases,[res.registro.compra,...d.compras])
+    assert.equal(costos[0].costo,24.2)
+    assert.equal(costos[1].costo,550)
+    assert.equal(d.bases[0].stock,750)
+    const sinRecibir=prepararCompra(d.bases[0],c,false)
+    assert.equal(sinRecibir.ok,true)
+    assert.equal(sinRecibir.registro.movimiento,null)
+    assert.equal(prepararCompra(d.bases[2],c,true).ok,false)
+    assert.equal(prepararCompra(d.bases[0],{...c,cantidad:null},true).ok,false)
+    assert.equal(prepararCompra(d.bases[1],c,true).ok,false)
+    assert.equal(prepararCompra({...d.bases[0],stock:999999999999},c,true).ok,false)
+})
+
+test("first purchase from an unmatched search creates a linked price history, never invents physical stock",()=>{
+    const d=datosIniciales()
+    const nombre=buscarInventario(d.bases,"Insumo ficticio nuevo","").nombreNuevo
+    const nuevo={codigo:siguienteCodigo("I",d.bases),nombre,tipo:"Materia prima",unidad:"g",stock:null,minimo:0,referencia:null}
+    const c={proveedor:"Proveedor nuevo",fecha:"2026-12-20",precio:10000,iva:21,incluyeIva:false,cantidad:0.1}
+    const resultado=prepararCompra(nuevo,c,false)
+    assert.equal(resultado.ok,true)
+    assert.equal(resultado.registro.compra.insumo,nuevo.codigo)
+    assert.equal(resultado.registro.movimiento,null)
+    const insumos=insumosConCosto([...d.bases,nuevo],[resultado.registro.compra,...d.compras])
+    assert.equal(insumos.at(-1).stock,null)
+    assert.equal(insumos.at(-1).costo,12.1)
+    assert.equal(buscarInventario(insumos,nombre,"").nombreNuevo,null)
+    assert.equal(buscarInventario(insumos,nombre,"").lista.length,1)
+    assert.equal(resumenPrecios([resultado.registro.compra],nuevo.referencia).ultimo.proveedor,"Proveedor nuevo")
+    assert.equal(prepararCompra(nuevo,{...c,proveedor:""},false).ok,false)
+})

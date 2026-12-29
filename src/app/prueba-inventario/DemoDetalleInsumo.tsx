@@ -4,18 +4,16 @@ import { ChevronRight } from "lucide-react"
 import { boton,campo } from "@/components/admin/laboratorio/estilos"
 import { Ayuda,Campo,enviar,panel,secundario } from "./DemoCampos"
 import { DecimalCampo } from "./DemoDecimal"
-import { CompraCampos,PrecioCampos,leerCompra } from "./DemoCompraCampos"
+import DemoFormularioCompra from "./DemoFormularioCompra"
 import { cantidad,money,numeroValido,type Compra,type CompraNueva,type Insumo,type Movimiento } from "./modelo-demo"
-import { decimal,factorPrecio,precioFinal,precioNeto,resumenPrecios,unidadPrecio } from "./precios-demo"
+import { decimal,precioFinal,precioNeto,resumenPrecios,unidadPrecio } from "./precios-demo"
 
 type Props={insumo:Insumo;proveedores:string[];compras:Compra[];movimientos:Movimiento[];guardarCompra:(c:CompraNueva,recibida:boolean)=>void;guardarMovimiento:(m:Movimiento)=>void;abrirPreparados:()=>void;notificar:(s:string,e?:boolean)=>void}
 const fecha=(v:string)=>v.split("-").reverse().join("/")
 export default function DemoDetalleInsumo({insumo:i,proveedores,compras,movimientos,guardarCompra,guardarMovimiento,abrirPreparados,notificar}:Props) {
     const [mostrarCompra,setMostrarCompra]=useState(false)
-    const [version,setVersion]=useState(0)
     const resumen=resumenPrecios(compras,i.referencia)
     const unidad=unidadPrecio(i.unidad)
-    const f=factorPrecio(i.unidad)
     const ultima=resumen.ultimo
     const minimo=resumen.minimo
     const mejor=resumen.mejorUltimo
@@ -29,16 +27,7 @@ export default function DemoDetalleInsumo({insumo:i,proveedores,compras,movimien
             <div className="bg-green-50 border border-green-200 rounded-xl p-3"><p className="text-xs text-gray-600">Menor compra histórica / {unidad}</p><p className="text-lg font-semibold text-green-800">{precioCompra(minimo)}</p>{minimo&&<p className="text-xs text-gray-600 break-words">{minimo.proveedor} · {fecha(minimo.fecha)}</p>}</div>
         </div>
         {i.referencia&&<p className="text-xs text-gray-600">Referencia inicial (no es una compra): {money(precioFinal(i.referencia))} / {unidad}, IVA incluido.</p>}
-        {mostrarCompra&&<section className={panel}><h3 className="font-semibold">Registrar compra de {i.nombre}</h3><form key={version} className="space-y-3" onSubmit={e=>enviar(e,d=>{
-            const c=leerCompra(d,i.unidad,proveedores)
-            const recibida=d.get("recibido")==="si"
-            if(!c){notificar("Revisá el proveedor, la fecha, la cantidad, el precio y el IVA.",true);return}
-            if(recibida&&(i.stock==null||c.cantidad==null)){notificar("Para sumar al stock necesitás un conteo previo y la cantidad comprada.",true);return}
-            if(recibida&&i.stock!+c.cantidad!*f>=1e12){notificar("El stock resultante supera el límite.",true);return}
-            guardarCompra(c,recibida);setVersion(v=>v+1);setMostrarCompra(false)
-        })}><CompraCampos proveedores={proveedores} unidad={i.unidad}/><PrecioCampos unidad={i.unidad} requerido/>
-            {i.stock!=null?<label className="flex gap-2 text-sm"><input type="checkbox" name="recibido" value="si"/> Recibida: sumar al stock (conversión automática)</label>:<p className="text-xs text-gray-600">Para sumar la compra al stock, registrá primero un conteo físico.</p>}
-            <button className={boton}>Guardar compra</button></form></section>}
+        {mostrarCompra&&<section className={panel}><h3 className="font-semibold">Registrar compra de {i.nombre}</h3><DemoFormularioCompra insumo={i} proveedores={proveedores} guardar={(c,recibida)=>{guardarCompra(c,recibida);setMostrarCompra(false)}} cancelar={()=>setMostrarCompra(false)}/></section>}
         <section className={panel}>
             <h3 className="font-semibold">Proveedores de este insumo</h3>
             {mejor?<><Ayuda>Mejor último precio registrado: <strong>{mejor.proveedor} · {precioCompra(mejor)} / {unidad}</strong> ({fecha(mejor.fecha)}). Confirmá disponibilidad y precio antes de comprar; puede haber cambiado.</Ayuda>
