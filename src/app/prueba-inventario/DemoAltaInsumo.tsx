@@ -10,7 +10,7 @@ export default function DemoAltaInsumo({ existentes, crear, cancelar }: { existe
     const [error, setError] = useState("")
     return <section className={panel}>
         <div className="flex items-center justify-between gap-3"><h2 className="font-bold text-lg">Nuevo insumo</h2><button type="button" className={secundario} onClick={cancelar}>Cancelar</button></div>
-        <Ayuda>Registrá la droga, excipiente o envase una sola vez. Podrás seleccionarlo después en todas las fórmulas o presentaciones que lo utilicen.</Ayuda>
+        <Ayuda>Registrá la droga, excipiente o envase una sola vez. Podrás seleccionarlo después en todos los preparados que lo utilicen.</Ayuda>
         <form className="space-y-4" onSubmit={e => enviar(e, d => {
             const nombre = String(d.get("nombre") ?? "").trim()
             const minimo = Number(d.get("minimo"))

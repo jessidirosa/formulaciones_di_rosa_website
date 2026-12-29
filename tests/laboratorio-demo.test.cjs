@@ -1,13 +1,13 @@
 const assert=require("node:assert/strict")
 const {test}=require("node:test")
 require("ts-node").register({compilerOptions:{module:"CommonJS",moduleResolution:"node"}})
-const {datosIniciales,siguienteCodigo,validarFormula,costoLote,validarPresentacion,desglosarCosto,numeroValido}=require("../src/app/prueba-inventario/modelo-demo.ts")
+const {datosIniciales,siguienteCodigo,validarFormula,costoLote,validarPresentacion,validarFicha,desglosarCosto,numeroValido}=require("../src/app/prueba-inventario/modelo-demo.ts")
 
 test("demo reflects one common formula and two independent presentations",()=>{
     const d=datosIniciales()
     assert.equal(d.presentaciones.length,2)
     assert.ok(d.presentaciones.every(p=>p.formulaCodigo===d.formulas[0].codigo))
-    assert.equal(costoLote(d.formulas[0],d.insumos),1200)
+    assert.equal(costoLote(d.formulas[0],d.insumos),360)
     assert.deepEqual(desglosarCosto(d.presentaciones[0],d.formulas,d.insumos),{materiales:360,envase:550,total:910})
     assert.deepEqual(desglosarCosto(d.presentaciones[1],d.formulas,d.insumos),{materiales:720,envase:700,total:1420})
 })
@@ -44,4 +44,25 @@ test("demo cost remains unconfirmed if quantities, formula, packaging or units a
     assert.equal(desglosarCosto({...p,envaseCodigo:"DEMO-I01"},d.formulas,d.insumos).total,null)
     assert.equal(desglosarCosto({...p,unidadesEnvase:1.5},d.formulas,d.insumos).total,null)
     assert.equal(desglosarCosto(p,d.formulas,d.insumos.map(i=>i.codigo===p.envaseCodigo?{...i,costo:null}:i)).total,null)
+})
+
+test("one prepared-product card validates all sizes instead of saving unrelated records",()=>{
+    const d=datosIniciales(), f=d.formulas[0]
+    assert.equal(f.lote,d.presentaciones[0].cantidad)
+    assert.equal(validarFicha(f,d.presentaciones,d.insumos),null)
+    assert.ok(validarFicha(f,[],d.insumos))
+    assert.ok(validarFicha(f,[...d.presentaciones,d.presentaciones[0]],d.insumos))
+    assert.ok(validarFicha(f,[{...d.presentaciones[0],formulaCodigo:"other"}],d.insumos))
+    assert.ok(validarFicha(f,[{...d.presentaciones[0],unidad:"ml"}],d.insumos))
+    assert.equal(validarFicha({...f,revisada:false},d.presentaciones.map(p=>({...p,revisada:false})),d.insumos),null)
+    assert.equal(desglosarCosto(d.presentaciones[1],[{...f,revisada:false}],d.insumos).total,null)
+})
+test("common composition expressed for a familiar size scales both up and down without copying the ingredients",()=>{
+    const d=datosIniciales(),p=d.presentaciones[0]
+    assert.equal(d.formulas[0].lote,30)
+    assert.equal(desglosarCosto({...p,cantidad:15},d.formulas,d.insumos).materiales,180)
+    assert.equal(desglosarCosto({...p,cantidad:90},d.formulas,d.insumos).materiales,1080)
+    d.insumos[0].costo=20
+    assert.equal(desglosarCosto(p,d.formulas,d.insumos).total,1150)
+    assert.equal(desglosarCosto(d.presentaciones[1],d.formulas,d.insumos).total,1900)
 })

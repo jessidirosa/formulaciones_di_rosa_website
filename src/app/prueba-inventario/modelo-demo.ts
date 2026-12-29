@@ -20,7 +20,7 @@ export function datosIniciales() {
         { codigo: "DEMO-I04", nombre: "Envase grande de muestra", tipo: "Envase", unidad: "u", stock: 20, minimo: 5, costo: 700 },
     ]
     const formulas: Formula[] = [
-        { codigo: "DEMO-F01", nombre: "Preparación ficticia A", lote: 100, unidad: "g", componentes: [{ insumoCodigo: "DEMO-I01", cantidad: 100 }], revisada: true },
+        { codigo: "DEMO-F01", nombre: "Preparación ficticia A", lote: 30, unidad: "g", componentes: [{ insumoCodigo: "DEMO-I01", cantidad: 30 }], revisada: true },
     ]
     const presentaciones: Presentacion[] = [
         { codigo: "DEMO-P01", nombre: "Preparación ficticia A · 30 g", formulaCodigo: "DEMO-F01", cantidad: 30, unidad: "g", envaseCodigo: "DEMO-I02", unidadesEnvase: 1, revisada: true, vinculada: false },
@@ -45,7 +45,7 @@ export function siguienteCodigo(prefix: string, registros: { codigo: string }[])
 
 export function validarFormula(f: Formula, insumos: Insumo[]) {
     if (!f.nombre.trim() || !UNIDADES.includes(f.unidad) || !numeroValido(f.lote, f.unidad) || !f.componentes.length)
-        return "Completá el nombre, el tamaño del lote y al menos un insumo."
+        return "Completá el nombre, el tamaño habitual y al menos un insumo."
     const codigos = new Set<string>()
     for (const c of f.componentes) {
         const i = insumos.find(x => x.codigo === c.insumoCodigo)
@@ -71,7 +71,7 @@ export function validarPresentacion(p: Presentacion, formulas: Formula[], insumo
     const f = formulas.find(f => f.codigo === p.formulaCodigo)
     const e = insumos.find(i => i.codigo === p.envaseCodigo)
     if (!p.nombre.trim() || !f || !numeroValido(p.cantidad, p.unidad)) return "Completá el nombre, la fórmula y el tamaño."
-    if (p.unidad !== f.unidad) return "El tamaño debe expresarse en la misma unidad del lote de referencia."
+    if (p.unidad !== f.unidad) return "Todos los tamaños deben expresarse en la misma unidad."
     if (!e || e.tipo !== "Envase" || e.unidad !== "u" || !numeroValido(p.unidadesEnvase, "u")) return "Elegí un envase y su cantidad por presentación."
     return null
 }
@@ -83,4 +83,19 @@ export function desglosarCosto(p: Presentacion, formulas: Formula[], insumos: In
     const materiales = lote != null && f && f.unidad === p.unidad && numeroValido(p.cantidad, p.unidad) ? lote * p.cantidad / f.lote : null
     const envase = e?.tipo === "Envase" && e.unidad === "u" && e.costo != null && numeroValido(p.unidadesEnvase, "u") ? e.costo * p.unidadesEnvase : null
     return { materiales, envase, total: p.revisada && !validarPresentacion(p, formulas, insumos) && materiales != null && envase != null ? materiales + envase : null }
+}
+
+// A single product card saves the common composition and all of its sizes together.
+export function validarFicha(f: Formula, presentaciones: Presentacion[], insumos: Insumo[]) {
+    const error = validarFormula(f, insumos)
+    if (error) return error
+    if (!presentaciones.length) return "Agregá al menos un tamaño."
+    const codigos = new Set<string>()
+    for (const p of presentaciones) {
+        if (p.formulaCodigo !== f.codigo || codigos.has(p.codigo)) return "Revisá los tamaños de este preparado."
+        codigos.add(p.codigo)
+        const invalid = validarPresentacion(p,[f],insumos)
+        if (invalid) return invalid
+    }
+    return null
 }

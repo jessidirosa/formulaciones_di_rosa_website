@@ -1,14 +1,13 @@
 "use client"
 import { useState } from "react"
-import { Boxes, ClipboardList, Truck, FlaskConical, Plus, ChevronRight } from "lucide-react"
+import { Boxes, Truck, FlaskConical, Plus, ChevronRight } from "lucide-react"
 import { boton, campo } from "@/components/admin/laboratorio/estilos"
 import { Ayuda, Campo, enviar, panel, secundario } from "./DemoCampos"
 import DemoAltaInsumo from "./DemoAltaInsumo"
-import DemoFormulas from "./DemoFormulas"
-import DemoPresentaciones from "./DemoPresentaciones"
+import DemoPreparados from "./DemoPreparados"
 import { cantidad, datosIniciales, money, numeroValido, siguienteCodigo, type Compra, type Formula, type Insumo, type Movimiento, type Presentacion } from "./modelo-demo"
 
-const tabs = [["inventario","Inventario",Boxes],["proveedores","Proveedores",Truck],["formulas","Fórmulas",FlaskConical],["presentaciones","Presentaciones",ClipboardList]] as const
+const tabs = [["inventario","Inventario",Boxes],["proveedores","Proveedores",Truck],["preparados","Preparados y costos",FlaskConical]] as const
 type Vista = typeof tabs[number][0]
 
 export default function DemoInventario(){
@@ -25,26 +24,22 @@ export default function DemoInventario(){
     const [alta,setAlta]=useState(false)
     const [msg,setMsg]=useState("")
     const [error,setError]=useState(false)
-    const [formulaInicial,setFormulaInicial]=useState("")
     const [version,setVersion]=useState(0)
     const seleccionado=insumos.find(i=>i.codigo===codigo)
     const faltantes=insumos.filter(i=>i.stock!=null&&i.stock<=i.minimo).length
     const lista=insumos.filter(i=>(i.nombre+" "+i.codigo+" "+i.tipo).toLowerCase().includes(q.toLowerCase())&&(filtro==="faltantes"?i.stock!=null&&i.stock<=i.minimo:filtro==="sin-contar"?i.stock==null:true))
     const notificar=(s:string,e=false)=>{setMsg(s);setError(e)}
     function cambiar(v:Vista){setVista(v);setCodigo("");setAlta(false);setQ("");setFiltro("");setMsg("")}
-    function reiniciar(){const d=datosIniciales();setInsumos(d.insumos);setProveedores(d.proveedores);setFormulas(d.formulas);setPresentaciones(d.presentaciones);setCompras([]);setMovimientos([]);setFormulaInicial("");setVersion(v=>v+1);cambiar("inventario")}
+    function reiniciar(){const d=datosIniciales();setInsumos(d.insumos);setProveedores(d.proveedores);setFormulas(d.formulas);setPresentaciones(d.presentaciones);setCompras([]);setMovimientos([]);setVersion(v=>v+1);cambiar("inventario")}
     function actualizar(i:Insumo){setInsumos(prev=>prev.map(r=>r.codigo===i.codigo?i:r))}
-    function crearInsumo(i:Omit<Insumo,"codigo">){const nuevo={...i,codigo:siguienteCodigo("I",insumos)};setInsumos(prev=>[...prev,nuevo]);setAlta(false);setCodigo(nuevo.codigo);notificar("Insumo creado. Ya podés registrarle stock, compras o seleccionarlo en fórmulas.")}
-    function guardarFormula(f:Formula){
-        const anterior=formulas.find(a=>a.codigo===f.codigo)
-        setFormulas(prev=>anterior?prev.map(a=>a.codigo===f.codigo?f:a):[...prev,f])
-        if(anterior && (anterior.lote!==f.lote||anterior.unidad!==f.unidad||JSON.stringify(anterior.componentes)!==JSON.stringify(f.componentes)))
-            setPresentaciones(prev=>prev.map(p=>p.formulaCodigo===f.codigo?{...p,revisada:false}:p))
+    function crearInsumo(i:Omit<Insumo,"codigo">){const nuevo={...i,codigo:siguienteCodigo("I",insumos)};setInsumos(prev=>[...prev,nuevo]);setAlta(false);setCodigo(nuevo.codigo);notificar("Insumo creado. Ya podés registrarle stock, compras o seleccionarlo en preparados.")}
+    function guardarFicha({formula,presentaciones:nuevas}:{formula:Formula;presentaciones:Presentacion[]}){
+        setFormulas(prev=>prev.some(a=>a.codigo===formula.codigo)?prev.map(a=>a.codigo===formula.codigo?formula:a):[...prev,formula])
+        setPresentaciones(prev=>[...prev.filter(p=>p.formulaCodigo!==formula.codigo),...nuevas])
     }
-    function guardarPresentacion(p:Presentacion){setPresentaciones(prev=>prev.some(a=>a.codigo===p.codigo)?prev.map(a=>a.codigo===p.codigo?p:a):[...prev,p])}
     return <main className="max-w-6xl mx-auto px-4 py-7 sm:py-9 space-y-5 text-left">
         <aside className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900"><strong>Demo interactiva · datos 100% ficticios.</strong> No se conecta a la base. Los cambios se reinician al recargar; no cargues información real.</aside>
-        <div className="flex flex-wrap gap-3 items-center justify-between"><div><h1 className="text-2xl sm:text-3xl font-bold text-[#3A4031]">Gestión del laboratorio</h1><p className="text-sm text-gray-600 mt-1">Compras e insumos → Fórmulas → Presentaciones y costos.</p></div><button className={secundario} onClick={reiniciar}>Reiniciar demo</button></div>
+        <div className="flex flex-wrap gap-3 items-center justify-between"><div><h1 className="text-2xl sm:text-3xl font-bold text-[#3A4031]">Gestión del laboratorio</h1><p className="text-sm text-gray-600 mt-1">Inventario y compras → Preparados y costos.</p></div><button className={secundario} onClick={reiniciar}>Reiniciar demo</button></div>
         <nav aria-label="Módulos de laboratorio" className="flex flex-wrap gap-1 rounded-xl border p-1 bg-white w-fit">{tabs.map(([id,label,Icon])=><button key={id} onClick={()=>cambiar(id)} aria-current={vista===id?"page":undefined} className={"rounded-lg px-3 py-2 flex items-center gap-2 text-sm font-semibold "+(vista===id?"bg-[#4A5D45] text-white":"text-[#4A5D45]")}><Icon size={16}/>{label}</button>)}</nav>
         {msg&&<div role="status" className={"p-3 rounded-xl text-sm "+(error?"bg-red-50 text-red-800":"bg-green-50 text-green-800")}>{msg}</div>}
         {vista==="inventario"&&alta&&<DemoAltaInsumo existentes={insumos} crear={crearInsumo} cancelar={()=>setAlta(false)}/>}
@@ -76,11 +71,10 @@ export default function DemoInventario(){
                 <section className={panel}><h3 className="font-semibold">Historial de movimientos</h3>{movimientos.filter(m=>m.insumo===seleccionado.codigo).map((m,i)=><div key={i} className="border-t pt-2 text-sm"><strong>{m.tipo} · {cantidad(m.cantidad)}</strong><p>Saldo: {cantidad(m.saldo)} · {m.motivo}</p></div>)}{!movimientos.some(m=>m.insumo===seleccionado.codigo)&&<p className="text-sm text-gray-600">Todavía no hay movimientos.</p>}</section>
                 <section className={panel}><h3 className="font-semibold">Historial de compras</h3>{compras.filter(c=>c.insumo===seleccionado.codigo).map((c,i)=><div key={i} className="border-t pt-2 text-sm"><strong>{c.proveedor}</strong><p>{cantidad(c.cantidad)} · {money(c.importe)} · {money(c.importe/c.cantidad)} por {seleccionado.unidad}</p></div>)}{!compras.some(c=>c.insumo===seleccionado.codigo)&&<p className="text-sm text-gray-600">Todavía no hay compras.</p>}</section>
             </div>
-            <button className={secundario} onClick={()=>cambiar(seleccionado.tipo==="Envase"?"presentaciones":"formulas")}>Usar en {seleccionado.tipo==="Envase"?"presentaciones":"fórmulas"} <ChevronRight size={16}/></button>
+            <button className={secundario} onClick={()=>cambiar("preparados")}>Usar en preparados <ChevronRight size={16}/></button>
         </>}
         {vista==="proveedores"&&<div className="grid md:grid-cols-2 gap-3 items-start"><section className={panel}><h2 className="font-semibold">Nuevo proveedor</h2><form className="space-y-3" onSubmit={e=>enviar(e,d=>{const n=String(d.get("nombre")).trim();if(!n||proveedores.some(p=>p.toLowerCase()===n.toLowerCase())){notificar("Ese proveedor ya existe o el nombre está vacío.",true);return}setProveedores(p=>[...p,n]);notificar("Proveedor creado.")})}><Campo nombre="Nombre"><input required name="nombre" className={campo}/></Campo><button className={boton}>Crear proveedor</button></form></section><section className={panel}><h2 className="font-semibold">Proveedores</h2>{proveedores.map(p=><div key={p} className="border-t pt-2"><p className="font-semibold text-sm">{p}</p><p className="text-sm text-gray-600">{compras.filter(c=>c.proveedor===p).length} compras</p></div>)}</section></div>}
-        {/* Keep drafts when switching tabs to create a missing insumo. */}
-        <div hidden={vista!=="formulas"} className="space-y-4"><DemoFormulas key={version} formulas={formulas} insumos={insumos} presentaciones={presentaciones} guardar={guardarFormula} abrirPresentaciones={id=>{setFormulaInicial(id);cambiar("presentaciones")}} abrirInventario={()=>cambiar("inventario")}/></div>
-        <div hidden={vista!=="presentaciones"} className="space-y-4"><DemoPresentaciones key={version+":"+formulaInicial} formulas={formulas} insumos={insumos} presentaciones={presentaciones} guardar={guardarPresentacion} formulaInicial={formulaInicial} abrirFormulas={()=>cambiar("formulas")}/></div>
+        {/* Keep the prepared-product draft while creating missing inventory items. */}
+        <div hidden={vista!=="preparados"} className="space-y-4"><DemoPreparados key={version} formulas={formulas} insumos={insumos} presentaciones={presentaciones} guardar={guardarFicha} abrirInventario={()=>cambiar("inventario")}/></div>
     </main>
 }
