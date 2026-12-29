@@ -66,3 +66,72 @@ test("common composition expressed for a familiar size scales both up and down w
     assert.equal(desglosarCosto(p,d.formulas,d.insumos).total,1150)
     assert.equal(desglosarCosto(d.presentaciones[1],d.formulas,d.insumos).total,1900)
 })
+
+const {decimal,precioFinal,precioNeto,precioValido,compraValida,resumenPrecios,factorPrecio,unidadPrecio,fechaValida}=require("../src/app/prueba-inventario/precios-demo.ts")
+const {insumosConCosto}=require("../src/app/prueba-inventario/modelo-demo.ts")
+
+test("Argentina decimal notation accepts subgram quantities without treating comma as thousands",()=>{
+    for(const [s,n] of [["0,1",0.1],["0.1",0.1],["0,000001",0.000001],[",025",0.025],["12000",12000]])assert.equal(decimal(s),n)
+    for(const s of ["","0,","1.000,25","1,000.25","1e3","-1","0,0000001","a"])assert.ok(Number.isNaN(decimal(s)))
+    const d=datosIniciales(),f={...d.formulas[0],componentes:[{insumoCodigo:"DEMO-I01",cantidad:decimal("0,1")}]}
+    assert.equal(validarFormula(f,d.insumos),null)
+    assert.ok(Math.abs(costoLote(f,d.insumos)-1.2)<1e-9)
+    assert.equal(numeroValido(decimal("0,1"),"u"),false)
+})
+
+test("commercial unit billed per kg/litre/unit, editable IVA included or excluded exactly once",()=>{
+    assert.equal(unidadPrecio("g"),"kg")
+    assert.equal(unidadPrecio("ml"),"litro")
+    assert.equal(factorPrecio("g"),1000)
+    assert.equal(factorPrecio("ml"),1000)
+    assert.equal(factorPrecio("u"),1)
+    const net={precio:10000,iva:21,incluyeIva:false},gross={precio:12100,iva:21,incluyeIva:true}
+    assert.equal(precioFinal(net),12100)
+    assert.equal(precioFinal(gross),12100)
+    assert.equal(precioNeto(gross),10000)
+    assert.equal(precioFinal({precio:10000,iva:10.5,incluyeIva:false}),11050)
+    assert.equal(precioFinal({precio:10000,iva:0,incluyeIva:false}),10000)
+    assert.equal(precioValido({...net,iva:101}),false)
+    assert.equal(precioValido({...net,iva:NaN}),false)
+})
+
+test("compare gross prices, preserve history, detect latest purchase and lowest latest supplier separately from historical minimum",()=>{
+    const compra=(proveedor,fecha,precio,iva=21,incluyeIva=false)=>({insumo:"I1",proveedor,fecha,precio,iva,incluyeIva,cantidad:0.25})
+    const c=[compra("B","2026-12-23",12500,21,true),compra("A","2026-12-20",12000,21,false),compra("A","2026-12-01",10000,21,true),compra("B","2026-12-02",13000,21,true)]
+    const r=resumenPrecios(c,null)
+    assert.equal(r.maximo,14520)
+    assert.equal(r.ultimo.proveedor,"B")
+    assert.equal(r.minimo.proveedor,"A")
+    assert.equal(precioFinal(r.minimo),10000)
+    assert.equal(r.mejorUltimo.proveedor,"B")
+    assert.equal(r.cambios.get(c[1]).importe,4520)
+    assert.equal(r.cambios.get(c[0]).importe,-500)
+    assert.deepEqual(c.map(x=>x.fecha),["2026-12-23","2026-12-20","2026-12-01","2026-12-02"])
+    assert.equal(resumenPrecios(c,{precio:16000,iva:0,incluyeIva:true}).maximo,16000)
+    assert.equal(resumenPrecios([],null).maximo,null)
+})
+
+test("cost calculated from one master insumo and its own purchases; other insumos are not affected",()=>{
+    const d=datosIniciales()
+    const compra={insumo:"DEMO-I01",proveedor:"Prueba",fecha:"2026-12-29",precio:20000,iva:21,incluyeIva:false,cantidad:0.25}
+    const updated=insumosConCosto(d.bases,[compra,...d.compras])
+    assert.equal(updated[0].costo,24.2)
+    assert.equal(updated[1].costo,550)
+    assert.equal(updated[2].costo,null)
+    assert.equal(desglosarCosto(d.presentaciones[0],d.formulas,updated).total,1276)
+    assert.equal(desglosarCosto(d.presentaciones[1],d.formulas,updated).total,2152)
+    const litros={...d.bases[2],referencia:{precio:40000,iva:21,incluyeIva:false}}
+    assert.equal(insumosConCosto([litros],[])[0].costo,48.4)
+})
+
+test("purchases must have provider and valid date, allow unknown historical quantity, reject fractional packaging units",()=>{
+    const c={proveedor:"Prueba",fecha:"2026-12-29",precio:10000,iva:21,incluyeIva:false,cantidad:0.1}
+    const hoy="2026-12-29"
+    assert.equal(compraValida(c,"g",hoy),true)
+    assert.equal(compraValida({...c,cantidad:null},"g",hoy),true)
+    assert.equal(compraValida(c,"u",hoy),false)
+    assert.equal(compraValida({...c,proveedor:""},"g",hoy),false)
+    assert.equal(compraValida({...c,fecha:"2026-12-30"},"g",hoy),false)
+    assert.equal(fechaValida("2026-02-30",hoy),false)
+    assert.equal(compraValida({...c,precio:NaN},"g",hoy),false)
+})

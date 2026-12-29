@@ -4,6 +4,8 @@ import { useMemo, useState } from "react"
 import { ChevronRight, Plus, Trash2 } from "lucide-react"
 import { boton, campo } from "@/components/admin/laboratorio/estilos"
 import { Ayuda, Campo, panel, secundario, Unidades } from "./DemoCampos"
+import { DecimalControl } from "./DemoDecimal"
+import { factorPrecio, unidadPrecio } from "./precios-demo"
 import { cantidad, desglosarCosto, money, siguienteCodigo, validarFicha, type Formula, type Insumo, type Presentacion, type Unidad } from "./modelo-demo"
 
 type Ficha = { formula: Formula; presentaciones: Presentacion[] }
@@ -84,7 +86,7 @@ export default function DemoPreparados({ formulas, insumos, presentaciones, guar
                 <h3 className="font-semibold text-lg">1. ¿Qué preparado vas a cargar?</h3>
                 <Campo nombre="Nombre"><input required maxLength={120} className={campo} value={f.nombre} placeholder="Ej. Preparación ficticia B" onChange={e => cambiarFormula({nombre:e.target.value})}/></Campo>
                 <div className="grid sm:grid-cols-2 gap-3">
-                    <Campo nombre="Tamaño habitual"><input required type="number" inputMode="decimal" min={f.unidad==="u"?"1":"0.000001"} step={f.unidad==="u"?"1":"0.000001"} className={campo} value={f.lote||""} placeholder="Ej. 30" onChange={e => cambiarFormula({lote:Number(e.target.value)})}/></Campo>
+                    <Campo nombre="Tamaño habitual"><DecimalControl key={f.unidad} value={f.lote} entero={f.unidad==="u"} placeholder="Ej. 30" onChange={lote=>cambiarFormula({lote})}/></Campo>
                     <Campo nombre="Unidad"><Unidades value={f.unidad} onChange={(unidad:Unidad)=>cambiarFormula({unidad})}/></Campo>
                 </div>
                 <p className="text-sm text-gray-600">Usá un tamaño que ya conozcas (por ejemplo, el frasco de 30 g). Cargá los insumos que corresponden a ese tamaño; no hace falta preparar un lote.</p>
@@ -98,10 +100,10 @@ export default function DemoPreparados({ formulas, insumos, presentaciones, guar
                     return <div key={index} className="rounded-xl border p-3 space-y-2">
                         <div className="grid sm:grid-cols-[minmax(0,1fr)_minmax(0,.65fr)_auto] gap-2 items-end">
                             <Campo nombre="Insumo"><select className={campo} required value={c.insumoCodigo} onChange={e=>modificar({insumoCodigo:e.target.value,cantidad:0})}><option value="">Seleccioná del inventario</option>{ingredientes.map(i=><option key={i.codigo} value={i.codigo} disabled={i.codigo!==c.insumoCodigo&&f.componentes.some(v=>v.insumoCodigo===i.codigo)}>{i.nombre} ({i.unidad})</option>)}</select></Campo>
-                            <Campo nombre={`Cantidad${i?" ("+i.unidad+")":""}`}><input className={campo} required type="number" inputMode="decimal" min={i?.unidad==="u"?"1":"0.000001"} step={i?.unidad==="u"?"1":"0.000001"} value={c.cantidad||""} onChange={e=>modificar({cantidad:Number(e.target.value)})}/></Campo>
+                            <Campo nombre={`Cantidad${i?" ("+i.unidad+")":""}`}><DecimalControl key={c.insumoCodigo} value={c.cantidad} entero={i?.unidad==="u"} placeholder="Ej. 0,1" onChange={cantidad=>modificar({cantidad})}/></Campo>
                             <button type="button" disabled={f.componentes.length===1} className={secundario} aria-label={`Quitar insumo ${index+1}`} onClick={()=>cambiarFormula({componentes:f.componentes.filter((_,j)=>j!==index)})}><Trash2 size={16}/><span className="sm:hidden">Quitar</span></button>
                         </div>
-                        {i && <p className="text-xs text-gray-600">Costo del insumo: {money(i.costo)} por {i.unidad} · Subtotal: {money(i.costo==null?null:i.costo*c.cantidad)}</p>}
+                        {i && <p className="text-xs text-gray-600">Costo para cotizar: {money(i.costo==null?null:i.costo*factorPrecio(i.unidad))} / {unidadPrecio(i.unidad)} (IVA incl.) · Subtotal: {money(i.costo==null?null:i.costo*c.cantidad)}</p>}
                     </div>
                 })}
                 <button type="button" className="text-sm font-medium underline text-[#4A5D45]" onClick={abrirInventario}>¿Falta un insumo? Agregarlo en Inventario</button>
@@ -115,7 +117,7 @@ export default function DemoPreparados({ formulas, insumos, presentaciones, guar
                     return <div key={p.codigo} className="rounded-xl border p-3 space-y-3">
                         <div className="flex justify-between gap-2 items-center"><p className="font-semibold">{esPrimero?"Tamaño habitual":`Tamaño ${index+1}`}</p>{!presentaciones.some(a=>a.codigo===p.codigo)&&!esPrimero&&<button type="button" className={secundario} aria-label={`Quitar tamaño ${index+1}`} onClick={()=>setEdicion({formula:f,presentaciones:ps.filter(a=>a.codigo!==p.codigo)})}><Trash2 size={16}/></button>}</div>
                         <div className="grid sm:grid-cols-[minmax(0,.6fr)_minmax(0,1fr)_minmax(0,.5fr)] gap-2 items-end">
-                            {esPrimero?<div className="text-sm"><p className="text-gray-600">Contenido</p><p className="font-semibold py-2">{base}</p></div>:<Campo nombre={`Contenido (${f.unidad})`}><input required type="number" inputMode="decimal" className={campo} min={f.unidad==="u"?"1":"0.000001"} step={f.unidad==="u"?"1":"0.000001"} value={p.cantidad||""} onChange={e=>cambiarTamano(index,{cantidad:Number(e.target.value)})}/></Campo>}
+                            {esPrimero?<div className="text-sm"><p className="text-gray-600">Contenido</p><p className="font-semibold py-2">{base}</p></div>:<Campo nombre={`Contenido (${f.unidad})`}><DecimalControl key={f.unidad} value={p.cantidad} entero={f.unidad==="u"} onChange={cantidad=>cambiarTamano(index,{cantidad})}/></Campo>}
                             <Campo nombre="Envase"><select required className={campo} value={p.envaseCodigo} onChange={e=>cambiarTamano(index,{envaseCodigo:e.target.value})}><option value="">Elegí envase</option>{envases.map(e=><option value={e.codigo} key={e.codigo}>{e.nombre} · {money(e.costo)}</option>)}</select></Campo>
                             <Campo nombre="Unidades de envase"><input required type="number" className={campo} min="1" step="1" value={p.unidadesEnvase||""} onChange={e=>cambiarTamano(index,{unidadesEnvase:Number(e.target.value)})}/></Campo>
                         </div>
@@ -123,7 +125,7 @@ export default function DemoPreparados({ formulas, insumos, presentaciones, guar
                     </div>
                 })}
                 <button type="button" className="text-sm underline text-[#4A5D45]" onClick={abrirInventario}>¿Falta un envase? Agregarlo en Inventario</button>
-                <p className="text-xs text-gray-600">Materiales + envase. No incluye otros gastos ni modifica el precio de venta. Si un tamaño tiene una composición diferente o cantidades fijas que no escalan, cargalo como otro preparado.</p>
+                <p className="text-xs text-gray-600">Materiales + envase, con IVA de cada insumo. No incluye otros gastos ni modifica el precio de venta. Si un tamaño tiene una composición diferente o cantidades fijas que no escalan, cargalo como otro preparado.</p>
             </div>
             <div className={panel}>
                 <label className="flex items-start gap-2 text-sm"><input type="checkbox" className="mt-1" checked={confirmada} onChange={e=>setEdicion({formula:{...f,revisada:e.target.checked},presentaciones:ps.map(p=>({...p,revisada:e.target.checked}))})}/> Confirmo las cantidades ingresadas, los envases y que los demás tamaños mantienen la misma proporción.</label>

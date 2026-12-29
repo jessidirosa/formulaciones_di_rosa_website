@@ -1,11 +1,13 @@
 // In-memory, fictional preview. Never imports or writes production services.
+import { factorPrecio, precioFinal, precioValido, type Compra, type Precio } from "./precios-demo"
+export type { Compra, CompraNueva, Precio } from "./precios-demo"
 export type Unidad = "g" | "ml" | "u"
 export type TipoInsumo = "Materia prima" | "Excipiente" | "Envase" | "Otro"
-export type Insumo = { codigo: string; nombre: string; tipo: TipoInsumo; unidad: Unidad; stock: number | null; minimo: number; costo: number | null }
+export type InsumoBase = { codigo: string; nombre: string; tipo: TipoInsumo; unidad: Unidad; stock: number | null; minimo: number; referencia: Precio | null }
+export type Insumo = InsumoBase & { costo: number | null }
 export type Componente = { insumoCodigo: string; cantidad: number }
 export type Formula = { codigo: string; nombre: string; lote: number; unidad: Unidad; componentes: Componente[]; revisada: boolean }
 export type Presentacion = { codigo: string; nombre: string; formulaCodigo: string; cantidad: number; unidad: Unidad; envaseCodigo: string; unidadesEnvase: number; vinculada: boolean; revisada: boolean }
-export type Compra = { proveedor: string; insumo: string; cantidad: number; importe: number }
 export type Movimiento = { insumo: string; tipo: string; cantidad: number; saldo: number; motivo: string }
 
 export const TIPOS: TipoInsumo[] = ["Materia prima", "Excipiente", "Envase", "Otro"]
@@ -13,11 +15,11 @@ export const UNIDADES: Unidad[] = ["g", "ml", "u"]
 export const UNIDAD_LABEL: Record<Unidad, string> = { g: "Gramos (g)", ml: "Mililitros (ml)", u: "Unidades (u)" }
 
 export function datosIniciales() {
-    const insumos: Insumo[] = [
-        { codigo: "DEMO-I01", nombre: "Insumo de muestra A", tipo: "Materia prima", unidad: "g", stock: 750, minimo: 200, costo: 12 },
-        { codigo: "DEMO-I02", nombre: "Envase pequeño de muestra", tipo: "Envase", unidad: "u", stock: 8, minimo: 10, costo: 550 },
-        { codigo: "DEMO-I03", nombre: "Insumo de muestra B", tipo: "Excipiente", unidad: "ml", stock: null, minimo: 100, costo: null },
-        { codigo: "DEMO-I04", nombre: "Envase grande de muestra", tipo: "Envase", unidad: "u", stock: 20, minimo: 5, costo: 700 },
+    const bases: InsumoBase[] = [
+        { codigo: "DEMO-I01", nombre: "Insumo de muestra A", tipo: "Materia prima", unidad: "g", stock: 750, minimo: 200, referencia: null },
+        { codigo: "DEMO-I02", nombre: "Envase pequeño de muestra", tipo: "Envase", unidad: "u", stock: 8, minimo: 10, referencia: {precio:550,iva:21,incluyeIva:true} },
+        { codigo: "DEMO-I03", nombre: "Insumo de muestra B", tipo: "Excipiente", unidad: "ml", stock: null, minimo: 100, referencia: null },
+        { codigo: "DEMO-I04", nombre: "Envase grande de muestra", tipo: "Envase", unidad: "u", stock: 20, minimo: 5, referencia: {precio:700,iva:21,incluyeIva:true} },
     ]
     const formulas: Formula[] = [
         { codigo: "DEMO-F01", nombre: "Preparación ficticia A", lote: 30, unidad: "g", componentes: [{ insumoCodigo: "DEMO-I01", cantidad: 30 }], revisada: true },
@@ -26,10 +28,31 @@ export function datosIniciales() {
         { codigo: "DEMO-P01", nombre: "Preparación ficticia A · 30 g", formulaCodigo: "DEMO-F01", cantidad: 30, unidad: "g", envaseCodigo: "DEMO-I02", unidadesEnvase: 1, revisada: true, vinculada: false },
         { codigo: "DEMO-P02", nombre: "Preparación ficticia A · 60 g", formulaCodigo: "DEMO-F01", cantidad: 60, unidad: "g", envaseCodigo: "DEMO-I04", unidadesEnvase: 1, revisada: true, vinculada: false },
     ]
-    return { insumos, formulas, presentaciones, proveedores: ["Proveedor de prueba A", "Proveedor de prueba B"] }
+    const proveedores = ["Proveedor de prueba A", "Proveedor de prueba B"]
+    const compras: Compra[] = [
+        {insumo:"DEMO-I01",proveedor:proveedores[0],fecha:"2026-12-20",precio:11000,iva:21,incluyeIva:true,cantidad:0.5},
+        {insumo:"DEMO-I01",proveedor:proveedores[1],fecha:"2026-12-18",precio:12000,iva:21,incluyeIva:true,cantidad:1},
+        {insumo:"DEMO-I01",proveedor:proveedores[0],fecha:"2026-12-05",precio:10000,iva:21,incluyeIva:true,cantidad:0.25},
+    ]
+    return { bases, insumos: insumosConCosto(bases,compras), compras, formulas, presentaciones, proveedores }
 }
 
-export const money = (n: number | null) => n == null ? "Pendiente" : n.toLocaleString("es-AR", { style: "currency", currency: "ARS" })
+export const money = (n: number | null) => n == null || !Number.isFinite(n) ? "Pendiente" : n.toLocaleString("es-AR", { style: "currency", currency: "ARS" })
+export function insumosConCosto(bases: InsumoBase[], compras: Compra[]): Insumo[] {
+    // The inventory only needs the maximum: one pass, no sorting of purchase histories.
+    const maximos = new Map<string,number>()
+    for(const c of compras) {
+        if(!precioValido(c))continue
+        const precio=precioFinal(c),actual=maximos.get(c.insumo)
+        if(actual===undefined||precio>actual)maximos.set(c.insumo,precio)
+    }
+    return bases.map(i => {
+        const precioCompra=maximos.get(i.codigo)
+        const inicio=i.referencia&&precioValido(i.referencia)?precioFinal(i.referencia):null
+        const maximo=precioCompra===undefined?inicio:inicio===null?precioCompra:Math.max(precioCompra,inicio)
+        return {...i,costo:maximo===null?null:maximo/factorPrecio(i.unidad)}
+    })
+}
 export const cantidad = (n: number | null) => n == null ? "Sin contar" : n.toLocaleString("es-AR", { maximumFractionDigits: 6 })
 
 export function numeroValido(n: number, unidad?: Unidad, cero = false) {
