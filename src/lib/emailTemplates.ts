@@ -67,12 +67,15 @@ export function emailPedidoRecibido(params: {
   total: number,
   subtotal: number,
   costoEnvio: number,
+  tipoEntrega?: string | null,
   descuento?: number,
   metodoPago?: string,
   linkEstado: string,
   items: EmailItem[]
 }) {
   const isTransfer = params.metodoPago?.toUpperCase().includes("TRANSFERENCIA");
+  // En el checkout web la moto se cotiza fuera de la compra. No inferirlo solo de un envío de $0.
+  const motoPorSeparado = params.tipoEntrega === "MOTOMENSAJERIA" && params.costoEnvio === 0;
 
   const body = `
       <p>Hola${params.nombre ? ` <b>${params.nombre}</b>` : ""} 👋</p>
@@ -95,11 +98,11 @@ export function emailPedidoRecibido(params: {
         ${itemsTable(params.items)}
         <table width="100%" style="margin-top:10px;">
           ${row("Subtotal", formatARS(params.subtotal))}
-          ${row("Envío", formatARS(params.costoEnvio))}
+          ${motoPorSeparado ? row("Motomensajería", "Se cotiza y se abona por separado") : row("Envío", formatARS(params.costoEnvio))}
           ${params.descuento ? row("Descuento", `- ${formatARS(params.descuento)}`) : ""}
           ${params.metodoPago ? row("Método de Pago", params.metodoPago) : ""}
           <tr>
-            <td style="padding:10px 0;font-weight:800;border-top:1px solid #F5F5F0;">Total</td>
+            <td style="padding:10px 0;font-weight:800;border-top:1px solid #F5F5F0;">${motoPorSeparado && isTransfer ? "Total a transferir ahora" : "Total"}</td>
             <td style="padding:10px 0;text-align:right;font-size:18px;font-weight:900;color:#4A5D45;border-top:1px solid #F5F5F0;">${formatARS(params.total)}</td>
           </tr>
         </table>

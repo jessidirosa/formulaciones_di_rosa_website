@@ -212,6 +212,7 @@ export async function POST(req: Request) {
               pedidoNumero: pedido.numero,
               subtotal: pedido.subtotal,
               costoEnvio: pedido.costoEnvio,
+              tipoEntrega: pedido.tipoEntrega,
               descuento: pedido.descuento,
               metodoPago: "Transferencia Bancaria",
               total: pedido.total,
