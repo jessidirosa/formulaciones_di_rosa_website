@@ -28,7 +28,8 @@ model Producto {
   categorias       ProductosCategorias[]
   
   // 🔹 NUEVO: Relación con presentaciones
-  presentaciones   Presentacion[] 
+  presentaciones   Presentacion[]
+  fichasLaboratorio LabPresentacion[]
 }
 
 model Presentacion {
@@ -38,6 +39,7 @@ model Presentacion {
   stock      Int      @default(0)
   productoId Int
   producto   Producto @relation(fields: [productoId], references: [id], onDelete: Cascade)
+  fichaLaboratorio LabPresentacion?
 }
 model Categoria {
   id    Int    @id @default(autoincrement())
@@ -295,4 +297,188 @@ model ClienteEtiqueta {
 
   @@id([userId, clave])
   @@index([clave])
+}
+
+// Private laboratory management; deliberately independent of storefront inventory.
+model LabInsumo {
+  codigo String @id
+  nombre String
+  tipo String @default("MATERIA_PRIMA")
+  unidad String?
+  stock Decimal? @db.Decimal(18, 6)
+  minimo Decimal? @db.Decimal(18, 6)
+  costoManual Decimal? @db.Decimal(20, 8)
+  costoUnitario Decimal? @db.Decimal(20, 8)
+  referenciaExcel Decimal? @db.Decimal(20, 8)
+  cantidadExcel Decimal? @db.Decimal(18, 6)
+  notas String?
+  origen Json?
+  activo Boolean @default(true)
+  actualizadoEn DateTime @updatedAt
+  compras LabCompra[]
+  movimientos LabMovimiento[]
+  componentes LabComponente[]
+  piezas LabEnvasePieza[]
+  @@index([activo, nombre, codigo])
+  @@index([tipo, activo])
+}
+
+model LabProveedor {
+  id Int @id @default(autoincrement())
+  nombre String
+  clave String @unique
+  contacto String?
+  telefono String?
+  email String?
+  notas String?
+  activo Boolean @default(true)
+  compras LabCompra[]
+  @@index([activo, nombre])
+}
+
+model LabCompra {
+  id Int @id @default(autoincrement())
+  insumoCodigo String
+  proveedorId Int?
+  fecha DateTime @db.Date
+  cantidad Decimal? @db.Decimal(18, 6)
+  unidad String?
+  importe Decimal @db.Decimal(20, 2)
+  historica Boolean @default(false)
+  origen Json?
+  notas String?
+  actorId Int?
+  solicitudId String? @unique
+  registradaEn DateTime @default(now())
+  insumo LabInsumo @relation(fields: [insumoCodigo], references: [codigo], onDelete: Restrict)
+  proveedor LabProveedor? @relation(fields: [proveedorId], references: [id], onDelete: Restrict)
+  movimiento LabMovimiento?
+  @@index([insumoCodigo, fecha, id])
+  @@index([proveedorId, fecha])
+}
+
+model LabMovimiento {
+  id Int @id @default(autoincrement())
+  insumoCodigo String
+  tipo String
+  cantidad Decimal @db.Decimal(18, 6)
+  saldoAnterior Decimal? @db.Decimal(18, 6)
+  saldo Decimal @db.Decimal(18, 6)
+  unidad String
+  motivo String
+  actorId Int
+  actorNombre String
+  compraId Int? @unique
+  solicitudId String? @unique
+  creadoEn DateTime @default(now())
+  insumo LabInsumo @relation(fields: [insumoCodigo], references: [codigo], onDelete: Restrict)
+  compra LabCompra? @relation(fields: [compraId], references: [id], onDelete: Restrict)
+  @@index([insumoCodigo, id])
+}
+
+model LabFormula {
+  codigo String @id
+  nombre String
+  lote Decimal? @db.Decimal(18, 6)
+  unidad String?
+  esperados Int?
+  revisada Boolean @default(false)
+  notas String?
+  origen Json?
+  actualizadoEn DateTime @updatedAt
+  componentes LabComponente[]
+  presentaciones LabPresentacion[]
+  @@index([nombre, codigo])
+}
+
+model LabComponente {
+  id Int @id @default(autoincrement())
+  formulaCodigo String
+  insumoCodigo String?
+  nombreReferencia String?
+  tipo String @default("Insumo")
+  modo String @default("Fijo")
+  cantidad Decimal? @db.Decimal(18, 6)
+  unidad String?
+  validado Boolean @default(false)
+  notas String?
+  origen Json?
+  formula LabFormula @relation(fields: [formulaCodigo], references: [codigo], onDelete: Restrict)
+  insumo LabInsumo? @relation(fields: [insumoCodigo], references: [codigo], onDelete: Restrict)
+  @@index([formulaCodigo, id])
+  @@index([insumoCodigo])
+}
+
+model LabEnvase {
+  codigo String @id
+  nombre String
+  notas String?
+  referenciaExcel Decimal? @db.Decimal(20, 2)
+  revisado Boolean @default(false)
+  extraConfirmado Decimal? @db.Decimal(20, 2)
+  origen Json?
+  piezas LabEnvasePieza[]
+  presentaciones LabPresentacion[]
+  @@index([nombre])
+}
+
+model LabEnvasePieza {
+  id Int @id @default(autoincrement())
+  envaseCodigo String
+  insumoCodigo String
+  cantidad Decimal @default(1) @db.Decimal(18, 6)
+  validado Boolean @default(false)
+  envase LabEnvase @relation(fields: [envaseCodigo], references: [codigo], onDelete: Restrict)
+  insumo LabInsumo @relation(fields: [insumoCodigo], references: [codigo], onDelete: Restrict)
+  @@index([envaseCodigo])
+  @@index([insumoCodigo])
+}
+
+// One internal cost record per presentation. Linking is explicit; no changes to public prices.
+model LabPresentacion {
+  codigo String @id
+  nombre String
+  variante String?
+  cantidad Decimal? @db.Decimal(18, 6)
+  unidad String?
+  formulaCodigo String?
+  envaseCodigo String?
+  productoId Int?
+  presentacionId Int? @unique
+  vinculoTipo String?
+  referenciaExcel Decimal? @db.Decimal(20, 2)
+  estadoExcel String?
+  revisada Boolean @default(false)
+  notas String?
+  origen Json?
+  formula LabFormula? @relation(fields: [formulaCodigo], references: [codigo], onDelete: SetNull)
+  envase LabEnvase? @relation(fields: [envaseCodigo], references: [codigo], onDelete: SetNull)
+  producto Producto? @relation(fields: [productoId], references: [id], onDelete: SetNull)
+  presentacion Presentacion? @relation(fields: [presentacionId], references: [id], onDelete: SetNull)
+  componentesKit LabKitPieza[] @relation("LabKit")
+  incluidoEn LabKitPieza[] @relation("LabKitComponente")
+  @@index([nombre, codigo])
+  @@index([formulaCodigo])
+  @@index([envaseCodigo])
+  @@index([productoId])
+}
+
+model LabKitPieza {
+  id Int @id @default(autoincrement())
+  kitCodigo String
+  piezaCodigo String
+  cantidad Decimal @db.Decimal(18, 6)
+  origen Json?
+  kit LabPresentacion @relation("LabKit", fields: [kitCodigo], references: [codigo], onDelete: Restrict)
+  pieza LabPresentacion @relation("LabKitComponente", fields: [piezaCodigo], references: [codigo], onDelete: Restrict)
+  @@index([kitCodigo])
+  @@index([piezaCodigo])
+}
+
+model LabImportacion {
+  id Int @id @default(1)
+  archivo String
+  resumen Json
+  actorId Int
+  creadaEn DateTime @default(now())
 }
