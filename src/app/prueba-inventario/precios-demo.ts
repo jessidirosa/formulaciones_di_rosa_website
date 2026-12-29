@@ -16,6 +16,13 @@ export function decimal(valor: unknown): number {
     const n = Number(s.replace(",","."))
     return Number.isFinite(n) && n >= 0 && n < 1e12 ? n : NaN
 }
+// Money follows Argentine notation: dots group thousands and commas separate decimals.
+export function decimalPrecio(valor:unknown):number {
+    if(typeof valor!=="string")return NaN
+    const s=valor.trim()
+    if(/^[1-9]\d{0,2}(?:\.\d{3})+(?:,\d{1,6})?$/.test(s))return decimal(s.replace(/\./g,""))
+    return s.includes(".")?NaN:decimal(s)
+}
 export function precioValido(p: Precio) {
     return Number.isFinite(p.precio) && p.precio>=0 && p.precio<1e12 &&
         Number.isFinite(p.iva) && p.iva>=0 && p.iva<=100 &&

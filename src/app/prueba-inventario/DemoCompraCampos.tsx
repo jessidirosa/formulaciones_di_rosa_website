@@ -3,13 +3,13 @@ import { useState } from "react"
 import { campo } from "@/components/admin/laboratorio/estilos"
 import { Campo } from "./DemoCampos"
 import { DecimalCampo } from "./DemoDecimal"
-import { compraValida, decimal, fechaLocal, precioFinal, precioValido, unidadPrecio, type CompraNueva, type Precio } from "./precios-demo"
+import { compraValida, decimal, decimalPrecio, fechaLocal, precioFinal, precioValido, unidadPrecio, type CompraNueva, type Precio } from "./precios-demo"
 import { money, type Unidad } from "./modelo-demo"
 
 export function leerPrecio(d:FormData):Precio|null {
     const raw=String(d.get("precio")??"").trim()
     if(!raw) return null
-    return {precio:decimal(raw),iva:decimal(d.get("iva")),incluyeIva:d.get("incluyeIva")==="si"}
+    return {precio:decimalPrecio(raw),iva:decimal(d.get("iva")),incluyeIva:d.get("incluyeIva")==="si"}
 }
 export function leerCompra(d:FormData,unidad:Unidad,proveedores:string[]):CompraNueva|null {
     const p=leerPrecio(d)
@@ -26,15 +26,15 @@ export function PrecioCampos({unidad,requerido=false}:{unidad:Unidad;requerido?:
     const [precio,setPrecio]=useState("")
     const [iva,setIva]=useState("21")
     const [incluye,setIncluye]=useState(false)
-    const p={precio:decimal(precio),iva:decimal(iva),incluyeIva:incluye}
+    const p={precio:decimalPrecio(precio),iva:decimal(iva),incluyeIva:incluye}
     return <div className="space-y-3">
         <div className="grid sm:grid-cols-2 gap-3">
-            <Campo nombre={`Precio por ${unidadPrecio(unidad)} (ARS${requerido?"":", opcional"})`}><input name="precio" type="text" inputMode="decimal" pattern="([0-9]+([.,][0-9]{1,6})?|[.,][0-9]{1,6})" maxLength={20} className={campo} value={precio} onChange={e=>setPrecio(e.target.value)} required={requerido} placeholder="Ej. 12000"/></Campo>
+            <Campo nombre={`Precio por ${unidadPrecio(unidad)} (ARS${requerido?"":", opcional"})`}><input name="precio" type="text" inputMode="decimal" title="Formato argentino: 12.000,50 o 12000,50" maxLength={24} className={campo} value={precio} onChange={e=>setPrecio(e.target.value)} required={requerido} placeholder="Ej. 12.000,50"/></Campo>
             <Campo nombre="El precio ingresado"><select name="incluyeIva" className={campo} value={incluye?"si":"no"} onChange={e=>setIncluye(e.target.value==="si")}><option value="no">No incluye IVA</option><option value="si">Ya incluye IVA</option></select></Campo>
             <Campo nombre="IVA (%)"><input name="iva" type="text" inputMode="decimal" pattern="([0-9]+([.,][0-9]{1,6})?|[.,][0-9]{1,6})" className={campo} value={iva} onChange={e=>setIva(e.target.value)} required={requerido||!!precio.trim()} maxLength={8}/></Campo>
             <div className="rounded-lg bg-[#F5F5F0] px-3 py-2"><p className="text-xs text-gray-600">Precio final por {unidadPrecio(unidad)} (IVA incluido)</p><p className="font-bold text-lg text-[#4A5D45]">{money(precioValido(p)?precioFinal(p):null)}</p></div>
         </div>
-        <p className="text-xs text-gray-600">Ajustá el porcentaje al que figura en el comprobante. El 21% inicial es editable; si no corresponde IVA, ingresá 0.</p>
+        <p className="text-xs text-gray-600">Para precios usá coma decimal; el punto separa miles (12.000,50). Ajustá el porcentaje al que figura en el comprobante. El 21% inicial es editable; si no corresponde IVA, ingresá 0.</p>
     </div>
 }
 

@@ -67,7 +67,7 @@ test("common composition expressed for a familiar size scales both up and down w
     assert.equal(desglosarCosto(d.presentaciones[1],d.formulas,d.insumos).total,1900)
 })
 
-const {decimal,precioFinal,precioNeto,precioValido,compraValida,resumenPrecios,factorPrecio,unidadPrecio,fechaValida}=require("../src/app/prueba-inventario/precios-demo.ts")
+const {decimal,decimalPrecio,precioFinal,precioNeto,precioValido,compraValida,resumenPrecios,factorPrecio,unidadPrecio,fechaValida}=require("../src/app/prueba-inventario/precios-demo.ts")
 const {insumosConCosto}=require("../src/app/prueba-inventario/modelo-demo.ts")
 
 test("Argentina decimal notation accepts subgram quantities without treating comma as thousands",()=>{
@@ -134,4 +134,16 @@ test("purchases must have provider and valid date, allow unknown historical quan
     assert.equal(compraValida({...c,fecha:"2026-12-30"},"g",hoy),false)
     assert.equal(fechaValida("2026-02-30",hoy),false)
     assert.equal(compraValida({...c,precio:NaN},"g",hoy),false)
+})
+
+
+test("price field understands Argentine thousands without changing quantity parsing",()=>{
+    assert.equal(decimalPrecio("12.000"),12000)
+    assert.equal(decimalPrecio("12.000,50"),12000.5)
+    assert.equal(decimalPrecio("12000,50"),12000.5)
+    assert.equal(decimalPrecio("1.234.567,89"),1234567.89)
+    assert.equal(decimalPrecio("0,1"),0.1)
+    assert.equal(decimal("0.001"),0.001)
+    assert.ok(Number.isNaN(decimalPrecio("1.00.000")))
+    assert.ok(Number.isNaN(decimalPrecio("12.34")))
 })
