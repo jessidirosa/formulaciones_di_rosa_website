@@ -5,9 +5,10 @@ import {AlertTriangle,CheckCircle2,ClipboardList,Search} from "lucide-react"
 import {campo,boton} from "./estilos"
 import {hrefLab} from "./navegacion"
 import {normalizarInsumo} from "@/lib/laboratorio/busqueda-insumos"
+import PedidosDelInsumo from "./PedidosDelInsumo"
 import type {ResultadoPlan,MaterialPlan} from "@/lib/laboratorio/planificacion"
 
-type Props={plan:ResultadoPlan&{unidadesEspera:number};incluirEspera:boolean;alternarHref:string;demo?:boolean}
+type Props={plan:ResultadoPlan&{unidadesEspera:number;pedidosEspera:number};incluirEspera:boolean;alternarHref:string;demo?:boolean}
 const formato=(v:string|number|null)=>v===null?"—":Number(v).toLocaleString("es-AR",{maximumFractionDigits:6})
 const estados:Record<MaterialPlan["estado"],{label:string;clase:string}>={
     faltante:{label:"Falta stock",clase:"bg-red-50 text-red-800"},
@@ -33,7 +34,7 @@ export default function PlanificacionPanel({plan,incluirEspera,alternarHref,demo
         </header>
         <div className="grid grid-cols-2 lg:grid-cols-4 gap-2 sm:gap-3">{metricas.map(m=><div className="bg-white rounded-xl border p-3 sm:p-4 min-w-0" key={m.label}><p className="text-xs sm:text-sm text-gray-600">{m.label}</p><p className="text-2xl font-bold text-[#4A5D45] tabular-nums">{formato(m.valor)}</p></div>)}</div>
         <div className="flex flex-wrap gap-2 items-center justify-between rounded-xl border bg-white p-3 text-sm">
-            <div><p className="font-semibold text-gray-800">Pedidos en espera: {formato(plan.unidadesEspera)} unidades</p><p className="text-xs text-gray-600">{incluirEspera?"Incluidos en el cálculo":"Fuera del cálculo, hasta que se resuelvan"}</p></div>
+            <div><p className="font-semibold text-gray-800">En espera de producción: {formato(plan.pedidosEspera)} {plan.pedidosEspera===1?"pedido":"pedidos"} · {formato(plan.unidadesEspera)} {plan.unidadesEspera===1?"producto pendiente":"productos pendientes"}</p><p className="text-xs text-gray-600">{incluirEspera?"Incluidos en esta estimación, sin cambiar su estado.":"Marcados como En espera en Producción; no se cuentan por defecto."}</p></div>
             <Link href={alternarHref} prefetch={false} aria-current={incluirEspera?"true":undefined} className="rounded-lg border px-3 py-2 text-sm font-semibold text-[#4A5D45]">{incluirEspera?"Excluir en espera":"Incluir en espera"}</Link>
         </div>
         {plan.pendientes>0&&<div role="status" className="rounded-xl border border-amber-200 bg-amber-50 p-3 flex items-start gap-2 text-amber-900"><AlertTriangle size={19} className="shrink-0 mt-0.5"/><div><p className="font-semibold text-sm">Cálculo parcial: {formato(plan.unidades-plan.unidadesCalculadas)} unidades requieren revisión.</p><p className="text-xs mt-1">No se incluyeron en las cantidades de insumos. Revisalas antes de hacer una compra.</p><button type="button" className="mt-2 text-sm font-semibold underline" onClick={()=>setTab("pendientes")}>Ver pendientes ({pendientes.length})</button></div></div>}
@@ -59,6 +60,7 @@ export default function PlanificacionPanel({plan,incluirEspera,alternarHref,demo
                             <div><p className="md:hidden text-xs text-gray-500">Faltante</p><strong className={m.estado==="faltante"?"text-red-700":""}>{m.faltante===null?"—":formato(m.faltante)+" "+m.unidad}</strong></div>
                         </div>
                         <div><span className={"inline-flex rounded-lg px-2 py-1 text-xs font-medium "+estados[m.estado].clase}>{estados[m.estado].label}</span>{m.minimo!==null&&<p className="mt-1 text-xs text-gray-600">Mínimo: {formato(m.minimo)} {m.unidad}</p>}</div>
+                        <PedidosDelInsumo key={m.codigo+":"+incluirEspera} codigo={m.codigo} nombre={m.nombre} incluirEspera={incluirEspera} demo={demo}/>
                     </article>)}
                 </div>
                 {max>1&&<div className="flex items-center justify-between text-sm"><span>Página {actual} de {max} · {filtrados.length} materiales</span><div className="flex gap-3"><button type="button" disabled={actual===1} className="underline disabled:opacity-40" onClick={()=>setPagina(actual-1)}>Anterior</button><button type="button" disabled={actual===max} className="underline disabled:opacity-40" onClick={()=>setPagina(actual+1)}>Siguiente</button></div></div>}

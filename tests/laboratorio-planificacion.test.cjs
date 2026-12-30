@@ -1,8 +1,8 @@
 const assert=require('node:assert/strict')
 const {test}=require('node:test')
 require('ts-node').register({compilerOptions:{module:'CommonJS',moduleResolution:'node'}})
-const {calcularPlan}=require('../src/lib/laboratorio/planificacion.ts')
-const {demoPlan}=require('../src/lib/laboratorio/planificacion-demo.ts')
+const {calcularPlan,calcularPedidosMaterial}=require('../src/lib/laboratorio/planificacion.ts')
+const {demoPlan,demoPedidosMaterial}=require('../src/lib/laboratorio/planificacion-demo.ts')
 const {dec}=require('../src/lib/laboratorio/calculos.ts')
 const insumo={codigo:'I',nombre:'Muestra',tipo:'MATERIA_PRIMA',unidad:'g',stock:dec(10),minimo:dec(3),activo:true}
 const envase={...insumo,codigo:'E',tipo:'ENVASE',unidad:'u',stock:dec(100)}
@@ -49,4 +49,31 @@ test('precisión decimal y mínimo después de producir',()=>{
  assert.equal(r.materiales.find(x=>x.codigo==='I').estado,'bajo-minimo')
  const f2={...f,cantidad:dec(1)}
  assert.equal(plan({cantidad:1},f2).materiales.find(x=>x.codigo==='I').necesario,'0.033334')
+})
+
+test('desglose por pedido único y suma de presentaciones, alcance de espera y envases',()=>{
+ for(const esperar of [false,true]){
+   const plan=demoPlan(esperar)
+   assert.equal(plan.pedidosEspera,2)
+   for(const m of plan.materiales){
+      const d=demoPedidosMaterial(m.codigo,esperar,1)
+      assert.equal(d.pedidos.reduce((s,p)=>s.plus(p.necesario),dec(0)).toString(),m.necesario)
+      assert.equal(new Set(d.pedidos.map(p=>p.pedidoId)).size,d.total)
+      assert.ok(d.pedidos.every(p=>!p.enEspera||esperar))
+   }
+ }
+ const a=demoPedidosMaterial('DEMO-A',false,1)
+ assert.equal(a.total,8);assert.equal(a.pedidos[0].necesario,'42');assert.equal(a.pedidos[0].productos.length,2)
+ assert.equal(demoPedidosMaterial('DEMO-A',true,1).total,10)
+ assert.equal(demoPedidosMaterial('DEMO-F60',false,1).total,3)
+ assert.equal(demoPedidosMaterial('NO-EXISTE',true,1).total,0)
+})
+test('desglose paginado, omite personalizados y coincidencias ambiguas',()=>{
+ const grupos=Array.from({length:42},(_,i)=>({...grupo,pedidoId:i+1,numero:'D-'+(i+1),enEspera:false}))
+ grupos.push({...grupos[0],cantidad:1},{...grupos[0],personalizado:true,cantidad:50})
+ const r=calcularPedidosMaterial(grupos,[producto],[ficha],'I',1)
+ assert.equal(r.total,42);assert.equal(r.paginas,3);assert.equal(r.pedidos.length,20)
+ assert.equal(r.pedidos[0].necesario,'18');assert.equal(r.pedidos[0].productos[0].unidades,3)
+ assert.equal(calcularPedidosMaterial(grupos,[producto],[ficha],'I',3).pedidos.length,2)
+ assert.equal(calcularPedidosMaterial(grupos,[producto,{...producto,id:2,presentaciones:[{id:6,nombre:'60 g'}]}],[ficha],'I',1).total,0)
 })

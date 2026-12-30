@@ -1,6 +1,9 @@
 import {dec,unidadValida,type Decimal} from "./calculos"
 
 export type GrupoPendiente={nombre:string;productoId:number|null;personalizado:boolean;cantidad:number;lineas:number}
+export type GrupoPorPedido=GrupoPendiente&{pedidoId:number;numero:string;enEspera:boolean}
+export type PedidoMaterial={pedidoId:number;numero:string;enEspera:boolean;necesario:string;productos:{nombre:string;unidades:number}[]}
+export type PedidosMaterial={pedidos:PedidoMaterial[];total:number;pagina:number;paginas:number;unidad:string|null}
 export type ProductoPlan={id:number;nombre:string;presentaciones:{id:number;nombre:string}[]}
 type InsumoPlan={codigo:string;nombre:string;tipo:string;unidad:string|null;stock:Decimal|null;minimo:Decimal|null;activo:boolean}
 type FichaPlan={
@@ -62,7 +65,7 @@ function porPresentacion(f:FichaPlan):Consumo[]|MotivoPendiente{
     }
     return consumo
 }
-export function calcularPlan(grupos:GrupoPendiente[],productos:ProductoPlan[],fichas:FichaPlan[]):ResultadoPlan{
+export function calcularPlan<G extends GrupoPendiente>(grupos:G[],productos:ProductoPlan[],fichas:FichaPlan[],alCalcular?:(grupo:G,consumo:Consumo[])=>void):ResultadoPlan{
     const catalogo=indicesCatalogo(productos)
     const vinculadas=new Map<string,FichaPlan[]>()
     for(const f of fichas){
@@ -93,6 +96,7 @@ export function calcularPlan(grupos:GrupoPendiente[],productos:ProductoPlan[],fi
         }
         if(!motivo&&ficha){
             unidadesCalculadas+=g.cantidad
+            alCalcular?.(g,consumo)
             for(const c of consumo){
                 const anterior=total.get(c.insumo.codigo)
                 const cantidad=c.cantidad.mul(g.cantidad)
@@ -112,4 +116,23 @@ export function calcularPlan(grupos:GrupoPendiente[],productos:ProductoPlan[],fi
     }).sort((a,b)=>a.nombre.localeCompare(b.nombre,"es")||a.codigo.localeCompare(b.codigo))
     resultados.sort((a,b)=>Number(!a.motivo)-Number(!b.motivo)||a.nombre.localeCompare(b.nombre,"es"))
     return {grupos:resultados,materiales,unidades,unidadesCalculadas,lineas,pendientes:resultados.filter(g=>g.motivo).length}
+}
+
+/** Same validated formulas and scope as the aggregate. Only the requested material is broken down by order. */
+export function calcularPedidosMaterial(grupos:GrupoPorPedido[],productos:ProductoPlan[],fichas:FichaPlan[],codigo:string,pagina:number):PedidosMaterial{
+    const pedidos=new Map<number,{pedidoId:number;numero:string;enEspera:boolean;cantidad:Decimal;productos:Map<string,number>}>()
+    let unidad:string|null=null
+    calcularPlan(grupos,productos,fichas,(g,consumo)=>{
+        const piezas=consumo.filter(c=>c.insumo.codigo===codigo)
+        if(!piezas.length)return
+        unidad=piezas[0].unidad
+        const cantidad=piezas.reduce((s,c)=>s.plus(c.cantidad),dec(0)).mul(g.cantidad)
+        const p=pedidos.get(g.pedidoId)??{pedidoId:g.pedidoId,numero:g.numero,enEspera:g.enEspera,cantidad:dec(0),productos:new Map<string,number>()}
+        p.cantidad=p.cantidad.plus(cantidad)
+        p.productos.set(g.nombre,(p.productos.get(g.nombre)??0)+g.cantidad)
+        pedidos.set(g.pedidoId,p)
+    })
+    const size=20,total=pedidos.size,paginas=Math.max(1,Math.ceil(total/size)),actual=Math.max(1,Math.min(pagina,paginas))
+    const items=[...pedidos.values()].sort((a,b)=>Number(a.enEspera)-Number(b.enEspera)||a.pedidoId-b.pedidoId).slice((actual-1)*size,actual*size)
+    return {pedidos:items.map(({cantidad,productos,...p})=>({...p,necesario:cantidad.toDecimalPlaces(6,2).toString(),productos:[...productos].map(([nombre,unidades])=>({nombre,unidades})).sort((a,b)=>a.nombre.localeCompare(b.nombre,"es"))})),total,pagina:actual,paginas,unidad}
 }
