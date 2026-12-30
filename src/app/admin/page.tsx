@@ -12,7 +12,7 @@ import {
     BarChart3,
     FileSpreadsheet,
     FilePieChart,
-    Users, Factory
+    Users, Factory, Boxes
 } from "lucide-react"
 
 export default async function AdminDashboardPage() {
@@ -65,6 +65,15 @@ export default async function AdminDashboardPage() {
                         <Link href="/admin/produccion" prefetch={false}>
                             <Button className="w-full bg-[#4A5D45] hover:bg-[#3A4031] text-white font-bold uppercase text-[10px] tracking-widest rounded-xl h-11">Ir a producción</Button>
                         </Link>
+                    </CardContent>
+                </Card>
+
+                {/* Gestión del laboratorio */}
+                <Card className="border-green-200">
+                    <CardHeader><CardTitle className="flex items-center gap-2 text-green-700"><Boxes className="h-5 w-5"/> Laboratorio</CardTitle></CardHeader>
+                    <CardContent className="space-y-3">
+                        <p className="text-sm text-gray-600">Insumos, compras, proveedores y fichas de costo internas.</p>
+                        <Link href="/admin/laboratorio" prefetch={false}><Button className="w-full bg-[#4A5D45] hover:bg-[#3A4031] rounded-xl h-11">Gestionar laboratorio</Button></Link>
                     </CardContent>
                 </Card>
 

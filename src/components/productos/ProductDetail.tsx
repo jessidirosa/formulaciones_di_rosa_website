@@ -5,6 +5,7 @@ import Link from 'next/link'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Badge } from '@/components/ui/badge'
 import PurchaseOptions from './PurchaseOptions'
+import ProductShareButton from './ProductShareButton'
 import { FlaskConical } from 'lucide-react'
 
 
@@ -93,6 +94,7 @@ export default function ProductDetail({ producto, productosRelacionados }: Produ
             <p className="text-[#5B6350] text-lg italic whitespace-pre-line leading-relaxed border-l-4 border-[#A3B18A]/30 pl-4">
               {producto.descripcionCorta}
             </p>
+            <ProductShareButton producto={producto} />
           </header>
 
           <PurchaseOptions producto={producto} />
