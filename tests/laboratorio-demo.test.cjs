@@ -312,3 +312,19 @@ test("one presentation can have multiple separately purchased packaging parts wi
     assert.equal(desglosarCosto(nueva,d.formulas,conCompra).envase,850)
     assert.equal(desglosarCosto(d.presentaciones[1],d.formulas,conCompra).envase,700)
 })
+
+const {buscarOpcionesInsumo}=require("../src/lib/laboratorio/busqueda-insumos.ts")
+test("shared combobox returns actual matching rows by name, article and commercial name, respecting exclusions",()=>{
+    const d=datosIniciales()
+    const bases=[...d.bases,{codigo:"OTRO",nombre:"ÁCIDO de prueba",articulo:"001-A",nombreComercial:"Especial 200"}]
+    assert.deepEqual(buscarOpcionesInsumo(bases,"acido prueba").opciones.map(i=>i.codigo),["OTRO"])
+    assert.deepEqual(buscarOpcionesInsumo(bases,"001-a").opciones.map(i=>i.codigo),["OTRO"])
+    assert.deepEqual(buscarOpcionesInsumo(bases,"especial 200").opciones.map(i=>i.codigo),["OTRO"])
+    assert.equal(buscarOpcionesInsumo(bases,"no existe",[],"DEMO-I01").total,0)
+    assert.equal(buscarOpcionesInsumo(bases,"001-a",["OTRO"]).total,0)
+    assert.equal(buscarOpcionesInsumo(bases,"001-a",["OTRO"],"OTRO").total,1)
+    const grande=Array.from({length:200},(_,n)=>({codigo:"I"+n,nombre:"Prueba "+n}))
+    assert.equal(buscarOpcionesInsumo(grande,"").opciones.length,40)
+    assert.equal(buscarOpcionesInsumo(grande,"").total,200)
+    assert.deepEqual(buscarOpcionesInsumo(grande,"prueba 199").opciones.map(x=>x.codigo),["I199"])
+})

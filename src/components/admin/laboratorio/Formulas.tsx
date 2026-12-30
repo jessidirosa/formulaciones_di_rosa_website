@@ -3,7 +3,8 @@ import {Prisma} from "@prisma/client"
 import Link from "next/link"
 import {costoFormula} from "@/lib/laboratorio/calculos"
 import FormularioLab from "./FormularioLab"
-import {boton,campo} from "./estilos"
+import SelectorInsumo from "./SelectorInsumo"
+import {boton} from "./estilos"
 import {Campo,dineroLab,Fila,Filtros,hrefLab,Lista,Notas,Numero,numeroLab,Paginador,Panel,Texto,Unidad,Vacio} from "./Elementos"
 
 const selectInsumo={codigo:true,nombre:true,unidad:true,activo:true,costoUnitario:true} as const
@@ -17,9 +18,9 @@ export async function Formulas({q,filtro,pagina,codigo,nuevo}:{q:string;filtro:s
 async function DetalleFormula({codigo,nuevo}:{codigo:string;nuevo:boolean}){
     const f=nuevo?null:await prisma.labFormula.findUnique({where:{codigo},include:{componentes:{orderBy:{id:"asc"},include:{insumo:{select:selectInsumo}}},presentaciones:{select:{codigo:true,nombre:true,variante:true},take:50}}})
     if(!nuevo&&!f)return <Vacio texto="Fórmula inexistente."/>
-    const insumos=f?await prisma.labInsumo.findMany({where:{activo:true,unidad:{not:null}},select:{codigo:true,nombre:true,unidad:true},orderBy:{nombre:"asc"}}):[]
+    const insumos=f?await prisma.labInsumo.findMany({where:{activo:true,unidad:{not:null},tipo:{not:"ENVASE"}},select:{codigo:true,nombre:true,unidad:true},orderBy:{nombre:"asc"}}):[]
     const costo=f?costoFormula(f):null
-    const opciones=(valor?:string|null)=><input name="insumoCodigo" list="lab-insumos-formula" defaultValue={valor??""} required maxLength={40} className={campo} placeholder="Buscá el nombre o código del insumo"/>
+    const opciones=(valor?:string|null)=><SelectorInsumo key={valor??"nuevo"} name="insumoCodigo" insumos={insumos} defaultValue={valor??""}/>
 
     return <>
         <Link prefetch={false} href={hrefLab("formulas")} className="underline text-sm">← Volver a fórmulas</Link>
@@ -37,17 +38,16 @@ async function DetalleFormula({codigo,nuevo}:{codigo:string;nuevo:boolean}){
         </Panel>
         {f&&<>
             <Panel titulo="Componentes de la ficha">
-                <datalist id="lab-insumos-formula">{insumos.map(i=><option key={i.codigo} value={i.codigo} label={i.nombre+" ("+i.unidad+")"}/>)}</datalist>
                 <p className="text-sm text-gray-600">Confirmá la cantidad real para el lote y la unidad de cada insumo. Esto sirve para costeo, no constituye una instrucción de elaboración ni valida una receta.</p>
                 {f.componentes.length?<Lista>{f.componentes.map(c=><div key={c.id} className="p-3 space-y-2">
                     <div className="flex flex-wrap justify-between gap-2"><div><p className="font-semibold">{c.insumo?<Link prefetch={false} href={hrefLab("inventario",{codigo:c.insumo.codigo})} className="underline">{c.insumo.nombre}</Link>:c.nombreReferencia??"Insumo pendiente"}</p><p className="text-xs text-gray-600">{c.origen!=null?`Modo original: ${c.modo} · `:""}{numeroLab(c.cantidad)} {c.unidad??"(unidad por confirmar)"}</p></div><span className={"text-xs font-semibold "+(c.validado?"text-green-700":"text-amber-800")}>{c.tipo==="Envase"?"Envase de referencia":c.validado?"Cantidad confirmada":"Sin confirmar"}</span></div>
                     {c.origen!=null&&typeof c.origen==="object"&&!Array.isArray(c.origen)&&"datos" in c.origen&&c.origen.datos&&typeof c.origen.datos==="object"&&!Array.isArray(c.origen.datos)&&<details className="text-xs text-gray-600"><summary className="cursor-pointer">Datos originales del Excel</summary><dl className="grid sm:grid-cols-2 gap-1 mt-2">{Object.entries(c.origen.datos).filter(([k,v])=>["Dato","Cantidad","Factor","Divisor","Original","Lote","Control","DatoV8","SinCosto","Notas"].includes(k)&&v!=null&&v!=="").map(([k,v])=><div key={k}><dt className="font-semibold inline">{k}: </dt><dd className="inline break-words">{String(v)}</dd></div>)}</dl></details>}
                     {c.tipo==="Insumo"&&<details className="text-sm"><summary className="cursor-pointer text-[#4A5D45] font-medium">{c.validado?"Editar cantidad":"Confirmar cantidad"}</summary><div className="mt-3">
-                        <FormularioLab accion="componente" submit="Guardar cantidad"><input name="formulaCodigo" type="hidden" value={codigo}/><input name="componenteId" type="hidden" value={c.id}/><Campo label="Insumo y unidad confirmada">{opciones(c.insumoCodigo)}</Campo><Numero name="cantidad" label="Cantidad para el lote (unidad del insumo)" valor={c.validado?c.cantidad:null} min="0.000001" required/><Notas valor={c.notas}/></FormularioLab>
+                        <FormularioLab accion="componente" submit="Guardar cantidad"><input name="formulaCodigo" type="hidden" value={codigo}/><input name="componenteId" type="hidden" value={c.id}/>{opciones(c.insumoCodigo)}<Numero name="cantidad" label="Cantidad para el lote (unidad del insumo)" valor={c.validado?c.cantidad:null} min="0.000001" required/><Notas valor={c.notas}/></FormularioLab>
                         {c.origen==null&&<div className="mt-3"><FormularioLab accion="quitar-componente" submit="Quitar línea manual"><input type="hidden" name="formulaCodigo" value={codigo}/><input type="hidden" name="componenteId" value={c.id}/></FormularioLab></div>}
                     </div></details>}
                 </div>)}</Lista>:<Vacio texto="No hay componentes cargados."/>}
-                <details className="border rounded-xl p-4"><summary className="cursor-pointer font-semibold">+ Agregar insumo al lote</summary><div className="mt-3"><FormularioLab accion="componente" submit="Agregar insumo"><input type="hidden" name="formulaCodigo" value={codigo}/><Campo label="Insumo">{opciones()}</Campo><Numero name="cantidad" label="Cantidad para el lote (unidad del insumo)" min="0.000001" required/><Notas/></FormularioLab></div></details>
+                <details className="border rounded-xl p-4"><summary className="cursor-pointer font-semibold">+ Agregar insumo al lote</summary><div className="mt-3"><FormularioLab accion="componente" submit="Agregar insumo"><input type="hidden" name="formulaCodigo" value={codigo}/>{opciones()}<Numero name="cantidad" label="Cantidad para el lote (unidad del insumo)" min="0.000001" required/><Notas/></FormularioLab></div></details>
                 {!insumos.length&&<p className="text-sm text-amber-800">Primero confirmá las unidades de los insumos en Inventario.</p>}
                 <FormularioLab accion="revisar-formula" submit="Marcar cantidades revisadas"><input type="hidden" name="codigo" value={codigo}/><label className="flex gap-2 items-start text-sm"><input type="checkbox" name="confirmar" value="si" required className="mt-1"/> Confirmo que las cantidades y unidades de todas las líneas corresponden a este lote de referencia para costeo.</label></FormularioLab>
             </Panel>
