@@ -306,6 +306,9 @@ model LabInsumo {
   tipo String @default("MATERIA_PRIMA")
   articulo String?
   nombreComercial String?
+  nombreClave String @default("")
+  busqueda String @default("")
+  densidad Decimal? @db.Decimal(18, 6)
   unidad String?
   stock Decimal? @db.Decimal(18, 6)
   minimo Decimal? @db.Decimal(18, 6)
@@ -323,6 +326,7 @@ model LabInsumo {
   piezas LabEnvasePieza[]
   @@index([activo, nombre, codigo])
   @@index([tipo, activo])
+  @@index([nombreClave])
 }
 
 model LabProveedor {
@@ -348,6 +352,9 @@ model LabCompra {
   importe Decimal? @db.Decimal(20, 2)
   precioNeto Decimal? @db.Decimal(20, 8)
   precioFinal Decimal? @db.Decimal(20, 8)
+  iva Decimal? @db.Decimal(9, 6)
+  incluyeIva Boolean?
+  unidadPrecio String?
   historica Boolean @default(false)
   origen Json?
   notas String?
@@ -385,6 +392,8 @@ model LabFormula {
   nombre String
   lote Decimal? @db.Decimal(18, 6)
   unidad String?
+  baseCantidad Decimal? @db.Decimal(18, 6)
+  baseUnidad String?
   esperados Int?
   revisada Boolean @default(false)
   notas String?
@@ -402,6 +411,9 @@ model LabComponente {
   nombreReferencia String?
   tipo String @default("Insumo")
   modo String @default("Fijo")
+  cantidadIngresada Decimal? @db.Decimal(18, 6)
+  unidadIngresada String?
+  unidadPorcentaje String?
   cantidad Decimal? @db.Decimal(18, 6)
   unidad String?
   validado Boolean @default(false)

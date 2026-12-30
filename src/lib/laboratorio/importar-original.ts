@@ -65,7 +65,7 @@ export function leerExcelOriginal(w:Workbook):Datos {
             i.notas=[i.notas,"Fecha de compra original pendiente"].filter(Boolean).join("; ")
             return
         }
-        d.compras.push({insumoCodigo:i.codigo,fecha,claveProveedor:clave,importe:null,precioNeto:neto,precioFinal:final,historica:true,cantidad:null,unidad:null,origen,notas: [notas,final===null?"Precio final no informado; no se supone IVA":null].filter(Boolean).join(". ")||null})
+        d.compras.push({insumoCodigo:i.codigo,fecha,claveProveedor:clave,importe:null,precioNeto:neto,precioFinal:final,unidadPrecio:s===drogas?"kg/l":"u",historica:true,cantidad:null,unidad:null,origen,notas: [notas,final===null?"Precio final no informado; no se supone IVA":null].filter(Boolean).join(". ")||null})
     }
     for(let r=4;r<=drogas.rowCount;r++){
         const desc=text(value(drogas,r,2)), f=date(value(drogas,r,1)), n=price(value(drogas,r,4)), p=price(value(drogas,r,6)), proveedor=text(value(drogas,r,5))

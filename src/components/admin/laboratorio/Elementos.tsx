@@ -3,8 +3,8 @@ import type {ReactNode} from "react"
 import {campo,boton} from "./estilos"
 import {TIPOS,TIPOS_LABEL,UNIDADES} from "@/lib/laboratorio/calculos"
 
-export const LAB="/admin/laboratorio"
-export const hrefLab=(vista:string,extra:Record<string,string|undefined>={})=>LAB+"?"+new URLSearchParams(Object.entries({vista,...extra}).filter((entry):entry is [string,string]=>!!entry[1])).toString()
+import {LAB,hrefLab} from "./navegacion"
+export {LAB,hrefLab} from "./navegacion"
 export const numeroLab=(value:{toString():string}|number|null|undefined)=>value==null?"—":Number(value.toString()).toLocaleString("es-AR",{maximumFractionDigits:6})
 export const dineroLab=(value:{toString():string}|number|null|undefined)=>value==null?"—":Number(value.toString()).toLocaleString("es-AR",{style:"currency",currency:"ARS",maximumFractionDigits:2})
 export const fechaLab=(fecha:Date)=>fecha.toLocaleDateString("es-AR",{timeZone:"UTC"})

@@ -1,6 +1,8 @@
 import { Prisma } from "@prisma/client"
 import prisma from "@/lib/prisma"
+import {guardarFicha} from "./ficha"
 import { randomUUID } from "node:crypto"
+import { actualizarCosto, altaInsumo, asegurarNombre, busquedaInsumo, nombreClave, registrarCompra, factorPrecio } from "./entradas"
 import { calcularMovimiento, cantidadValida, claveProveedor, dec, LabError, numero, precioUnitario, TIPOS, unidadValida } from "./calculos"
 
 export type Actor = { id: number; nombre: string }
@@ -36,11 +38,6 @@ async function lockInsumo(tx: Prisma.TransactionClient, codigo: string) {
     if (!r.length) throw new LabError("El insumo no existe.")
     return tx.labInsumo.findUniqueOrThrow({ where: { codigo } })
 }
-async function actualizarCosto(tx: Prisma.TransactionClient, codigo: string, manual: Prisma.Decimal | null) {
-    const [max] = await tx.$queryRaw<{ maximo: Prisma.Decimal | null }[]>`SELECT MAX("importe" / "cantidad") AS maximo FROM "LabCompra" WHERE "insumoCodigo" = ${codigo} AND NOT "historica" AND "cantidad" > 0`
-    const costoUnitario = max?.maximo == null ? manual : manual == null ? max.maximo : Prisma.Decimal.max(max.maximo, manual)
-    await tx.labInsumo.update({ where: { codigo }, data: { costoUnitario: costoUnitario?.toDecimalPlaces(8) ?? null } })
-}
 async function ajustar(tx: Prisma.TransactionClient, insumo: Awaited<ReturnType<typeof lockInsumo>>, tipo: string, cantidad: Prisma.Decimal, motivo: string, actor: Actor, compraId?: number, solicitudId?:string) {
     if (!insumo.unidad || !insumo.activo) throw new LabError("Confirmá la unidad y activá el insumo primero.")
     cantidadValida(insumo.unidad, cantidad)
@@ -56,19 +53,32 @@ async function lockFormula(tx: Prisma.TransactionClient, codigo: string) {
 }
 export async function ejecutarOperacion(f: FormData, actor: Actor) {
     switch (txt(f, "accion", 50, true)) {
+        case "guardar-ficha": return guardarFicha(f.get("ficha"))
+        case "alta-insumo": {
+            const i=await prisma.$transaction(tx=>altaInsumo(tx,f,actor,f.get("primera")==="si"))
+            return {vista:"inventario",q:i.nombre}
+        }
+        case "compra-unitaria": {
+            const codigo=code(f)
+            await prisma.$transaction(async tx=>registrarCompra(tx,f,actor,await lockInsumo(tx,codigo)))
+            return
+        }
         case "crear-insumo":
         case "editar-insumo": {
             const nuevo = f.get("accion") === "crear-insumo"
             const nombre = txt(f, "nombre", 300, true), tipo = txt(f, "tipo", 40, true)
             if (!(TIPOS as readonly string[]).includes(tipo)) throw new LabError("Tipo inválido.")
             const unidad = unit(f, false), minimo = numero(f.get("minimo"), "stock mínimo", {optional:true})
-            const costoManual = numero(f.get("costoManual"), "costo por unidad", {optional:true, scale:8})
+            const manual=numero(f.has("costoManualPrecio")?f.get("costoManualPrecio"):f.get("costoManual"),"precio de referencia",{optional:true,scale:8})
+            const costoManual=manual&&f.has("costoManualPrecio")&&unidad?manual.div(factorPrecio(unidad)).toDecimalPlaces(8):manual
             if (!unidad && (minimo != null || costoManual != null)) throw new LabError("Confirmá la unidad antes de ingresar el mínimo o costo.")
             if (unidad && minimo != null) cantidadValida(unidad, minimo)
-            const data = {nombre, tipo, unidad, minimo, costoManual, articulo:txt(f,"articulo",300)||null,nombreComercial:txt(f,"nombreComercial",300)||null,notas: txt(f,"notas",2000)||null, activo: f.get("activo") !== "no"}
+            const densidad=unidad&&unidad!=="u"?numero(f.get("densidad"),"densidad",{optional:true,positive:true}):null
+            if(tipo==="ENVASE"&&unidad!=="u")throw new LabError("Los envases se controlan por unidades.")
+            const data = {nombre, tipo, unidad, minimo, costoManual, densidad, nombreClave:nombreClave(nombre), articulo:txt(f,"articulo",300)||null,nombreComercial:txt(f,"nombreComercial",300)||null,notas: txt(f,"notas",2000)||null, activo: f.get("activo") !== "no"}
             if (nuevo) {
                 const codigo = txt(f, "codigo", 40) ? code(f) : newCode("I")
-                await prisma.labInsumo.create({data:{codigo, ...data, costoUnitario:costoManual}})
+                await prisma.$transaction(async tx=>{await asegurarNombre(tx,nombre);await tx.labInsumo.create({data:{codigo,...data,busqueda:busquedaInsumo({...data,codigo}),costoUnitario:costoManual}})})
                 return {vista:"inventario",codigo}
             } else await prisma.$transaction(async tx => {
                 const codigo = code(f), actual = await lockInsumo(tx, codigo)
@@ -77,8 +87,14 @@ export async function ejecutarOperacion(f: FormData, actor: Actor) {
                     await tx.labEnvasePieza.count({where:{insumoCodigo:codigo,validado:true}}))) {
                     throw new LabError("La unidad ya se usa en stock, compras, costos o fichas validadas; no puede cambiarse.")
                 }
-                await tx.labInsumo.update({where:{codigo},data})
-                await actualizarCosto(tx,codigo,costoManual)
+                if(actual.nombreClave!==data.nombreClave)await asegurarNombre(tx,nombre,codigo)
+                await tx.labInsumo.update({where:{codigo},data:{...data,busqueda:busquedaInsumo({...data,codigo})}})
+                await actualizarCosto(tx,codigo,costoManual,unidad)
+                if((actual.densidad?.toString()??null)!==(densidad?.toString()??null)){
+                    const relacionados=await tx.labComponente.findMany({where:{insumoCodigo:codigo,validado:true,OR:[{unidadIngresada:"%"},{unidadIngresada:{in:["g","ml"],not:unidad??""}}]},select:{id:true,formulaCodigo:true}})
+                    if(relacionados.length)await tx.labComponente.updateMany({where:{id:{in:relacionados.map(c=>c.id)}},data:{validado:false}})
+                }
+
             })
             return
         }
@@ -115,7 +131,7 @@ export async function ejecutarOperacion(f: FormData, actor: Actor) {
                 if(proveedorId && !await tx.labProveedor.findFirst({where:{id:proveedorId,activo:true},select:{id:true}})) throw new LabError("El proveedor no está disponible.")
                 const compra = await tx.labCompra.create({data:{insumoCodigo:codigo,proveedorId,fecha,cantidad,unidad:insumo.unidad,importe,notas:txt(f,"notas",1000)||null,actorId:actor.id,solicitudId}})
                 if(f.get("ingresarStock")==="si") await ajustar(tx,insumo,"ENTRADA",cantidad,"Recepción de compra",actor,compra.id)
-                await actualizarCosto(tx,codigo,insumo.costoManual)
+                await actualizarCosto(tx,codigo,insumo.costoManual,insumo.unidad)
             })
             return
         }

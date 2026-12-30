@@ -12,7 +12,7 @@ export async function guardarLaboratorio(_: LabResultado, datos: FormData): Prom
     try {
         const resultado=await ejecutarOperacion(datos,actor)
         revalidatePath("/admin/laboratorio","layout")
-        return {ok:true,mensaje:"Cambios guardados.",destino:resultado?"/admin/laboratorio?"+new URLSearchParams(resultado).toString():undefined}
+        return {ok:true,mensaje:"Cambios guardados.",destino:resultado?"/admin/laboratorio?"+new URLSearchParams(Object.entries(resultado).filter((e):e is [string,string]=>typeof e[1]==="string")).toString():undefined}
     }catch(e){
         if(e instanceof LabError) return {ok:false,mensaje:e.message}
         if(e instanceof Prisma.PrismaClientKnownRequestError){

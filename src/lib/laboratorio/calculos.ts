@@ -15,7 +15,7 @@ export function numero(value: unknown, label: string, opts: { optional?: boolean
     }
     const s = String(value).trim().replace(",", ".")
     const scale = opts.scale ?? 6
-    if (!/^\d+(\.\d+)?$/.test(s)) throw new LabError(`${label}: ingresá un número válido sin separador de miles.`)
+    if (!/^(?:\d+(?:\.\d+)?|\.\d+)$/.test(s)) throw new LabError(`${label}: ingresá un número válido sin separador de miles.`)
     const d = dec(s)
     if (d.decimalPlaces() > scale || d.gte("1000000000000") || (opts.positive && d.lte(0))) throw new LabError(`${label}: cantidad fuera de rango.`)
     return d

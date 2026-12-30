@@ -7,6 +7,9 @@ CREATE TABLE "LabInsumo" (
     "tipo" TEXT NOT NULL DEFAULT 'MATERIA_PRIMA',
     "articulo" TEXT,
     "nombreComercial" TEXT,
+    "nombreClave" TEXT NOT NULL DEFAULT '',
+    "busqueda" TEXT NOT NULL DEFAULT '',
+    "densidad" DECIMAL(18,6),
     "unidad" TEXT,
     "stock" DECIMAL(18,6),
     "minimo" DECIMAL(18,6),
@@ -47,6 +50,9 @@ CREATE TABLE "LabCompra" (
     "importe" DECIMAL(20,2),
     "precioNeto" DECIMAL(20,8),
     "precioFinal" DECIMAL(20,8),
+    "iva" DECIMAL(9,6),
+    "incluyeIva" BOOLEAN,
+    "unidadPrecio" TEXT,
     "historica" BOOLEAN NOT NULL DEFAULT false,
     "origen" JSONB,
     "notas" TEXT,
@@ -80,6 +86,8 @@ CREATE TABLE "LabFormula" (
     "nombre" TEXT NOT NULL,
     "lote" DECIMAL(18,6),
     "unidad" TEXT,
+    "baseCantidad" DECIMAL(18,6),
+    "baseUnidad" TEXT,
     "esperados" INTEGER,
     "revisada" BOOLEAN NOT NULL DEFAULT false,
     "notas" TEXT,
@@ -97,6 +105,9 @@ CREATE TABLE "LabComponente" (
     "nombreReferencia" TEXT,
     "tipo" TEXT NOT NULL DEFAULT 'Insumo',
     "modo" TEXT NOT NULL DEFAULT 'Fijo',
+    "cantidadIngresada" DECIMAL(18,6),
+    "unidadIngresada" TEXT,
+    "unidadPorcentaje" TEXT,
     "cantidad" DECIMAL(18,6),
     "unidad" TEXT,
     "validado" BOOLEAN NOT NULL DEFAULT false,
@@ -284,7 +295,7 @@ ALTER TABLE "LabInsumo" ADD CONSTRAINT "LabInsumo_valores_check" CHECK (
     ("costoUnitario" IS NULL OR ("costoUnitario" >= 0 AND "unidad" IS NOT NULL)) AND
     ("unidad" IS NULL OR "unidad" IN ('g','ml','u'))
 );
-ALTER TABLE "LabCompra" ADD CONSTRAINT "LabCompra_valores_check" CHECK (("importe" IS NULL OR "importe" >= 0) AND ("precioNeto" IS NULL OR "precioNeto" >= 0) AND ("precioFinal" IS NULL OR "precioFinal" >= 0) AND ("cantidad" IS NULL OR "cantidad" > 0) AND ("historica" OR ("importe" IS NOT NULL AND "cantidad" IS NOT NULL AND "unidad" IS NOT NULL AND "unidad" IN ('g','ml','u'))));
+ALTER TABLE "LabCompra" ADD CONSTRAINT "LabCompra_valores_check" CHECK (("importe" IS NULL OR "importe" >= 0) AND ("precioNeto" IS NULL OR "precioNeto" >= 0) AND ("precioFinal" IS NULL OR "precioFinal" >= 0) AND ("cantidad" IS NULL OR "cantidad" > 0) AND ("iva" IS NULL OR ("iva" >= 0 AND "iva" <= 100)) AND ("historica" OR (("precioFinal" IS NOT NULL OR ("importe" IS NOT NULL AND "cantidad" IS NOT NULL)) AND "unidad" IS NOT NULL AND "unidad" IN ('g','ml','u'))));
 ALTER TABLE "LabMovimiento" ADD CONSTRAINT "LabMovimiento_saldo_check" CHECK ("saldo" >= 0 AND "cantidad" >= 0 AND ("saldoAnterior" IS NULL OR "saldoAnterior" >= 0) AND "unidad" IN ('g','ml','u') AND "tipo" IN ('CONTEO','ENTRADA','SALIDA'));
 ALTER TABLE "LabComponente" ADD CONSTRAINT "LabComponente_cantidad_check" CHECK (NOT "validado" OR ("cantidad" IS NOT NULL AND "cantidad" > 0 AND "unidad" IS NOT NULL AND "insumoCodigo" IS NOT NULL));
 CREATE UNIQUE INDEX "LabPresentacion_producto_base_key" ON "LabPresentacion" ("productoId") WHERE "vinculoTipo" = 'BASE';
@@ -295,6 +306,7 @@ DECLARE tabla text;
 BEGIN
     FOREACH tabla IN ARRAY ARRAY['LabInsumo','LabProveedor','LabCompra','LabMovimiento','LabFormula','LabComponente','LabEnvase','LabEnvasePieza','LabPresentacion','LabKitPieza','LabImportacion'] LOOP
         EXECUTE format('ALTER TABLE %I ENABLE ROW LEVEL SECURITY', tabla);
+        EXECUTE format('REVOKE ALL ON TABLE %I FROM PUBLIC', tabla);
         IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'anon') THEN
             EXECUTE format('REVOKE ALL ON TABLE %I FROM anon', tabla);
         END IF;
@@ -314,4 +326,9 @@ CREATE UNIQUE INDEX "LabMovimiento_solicitudId_key" ON "LabMovimiento" ("solicit
 
 ALTER TABLE "LabEnvasePieza" ADD CONSTRAINT "LabEnvasePieza_cantidad_check" CHECK ("cantidad" > 0);
 
+CREATE INDEX "LabInsumo_nombreClave_idx" ON "LabInsumo"("nombreClave");
+ALTER TABLE "LabInsumo" ADD CONSTRAINT "LabInsumo_densidad_check" CHECK ("densidad" IS NULL OR ("densidad" > 0 AND "unidad" IN ('g','ml')));
+ALTER TABLE "LabCompra" ADD CONSTRAINT "LabCompra_unidadPrecio_check" CHECK ("unidadPrecio" IS NULL OR "unidadPrecio" IN ('kg','l','u','kg/l'));
+ALTER TABLE "LabFormula" ADD CONSTRAINT "LabFormula_base_check" CHECK (("baseCantidad" IS NULL AND "baseUnidad" IS NULL) OR ("baseCantidad" > 0 AND "baseUnidad" IN ('g','ml')));
+ALTER TABLE "LabComponente" ADD CONSTRAINT "LabComponente_unidadIngresada_check" CHECK ("unidadIngresada" IS NULL OR "unidadIngresada" IN ('g','ml','u','%'));
 COMMIT;
