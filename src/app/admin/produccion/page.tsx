@@ -70,7 +70,7 @@ export default async function ProduccionPage({ searchParams }: { searchParams: P
                     <h1 className="text-3xl font-bold text-[#3A4031] flex gap-2 items-center"><Factory size={27} /> Producción</h1>
                     <p className="text-sm text-gray-600 mt-1">Pedidos confirmados y en laboratorio.</p>
                 </div>
-                <ActualizarProduccion />
+                <div className="flex flex-wrap items-center gap-2"><Link prefetch={false} href="/admin/laboratorio?vista=planificacion" className="rounded-xl border px-3 py-2 text-sm font-semibold text-[#4A5D45]">Planificar insumos</Link><ActualizarProduccion /></div>
             </div>
             <nav aria-label="Vistas de producción" className="flex flex-wrap rounded-xl border border-[#D6D6C2] bg-white p-1 w-fit">
                 <Link prefetch={false} href={href({ responsable: params.responsable, etiqueta: params.etiqueta })} aria-current={!porProducto && !finalizados ? "page" : undefined} className={`flex items-center gap-2 px-4 py-2 rounded-lg font-semibold text-sm ${!porProducto && !finalizados ? "bg-[#4A5D45] text-white" : "text-[#4A5D45]"}`}><ListChecks size={17} /> Por pedido</Link>
