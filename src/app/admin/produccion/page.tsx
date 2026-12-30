@@ -12,7 +12,7 @@ import ActualizarProduccion from "@/components/admin/produccion/ActualizarProduc
 
 export const dynamic = "force-dynamic"
 
-type Params = { vista?: string; q?: string; grupo?: string; pagina?: string; responsable?: string; etiqueta?: string }
+type Params = { pedidoId?: string; vista?: string; q?: string; grupo?: string; pagina?: string; responsable?: string; etiqueta?: string }
 function href(params: Params) {
     const query = new URLSearchParams()
     for (const [k, v] of Object.entries(params)) if (v) query.set(k, v)
@@ -40,6 +40,7 @@ export default async function ProduccionPage({ searchParams }: { searchParams: P
     if (!actor || usuario?.role !== "ADMIN") redirect("/mi-cuenta/login")
     const raw = await searchParams
     const params: Params = {
+        pedidoId: raw.vista !== "productos" && enteroPositivo(raw.pedidoId) ? String(enteroPositivo(raw.pedidoId)) : undefined,
         vista: raw.vista === "productos" ? "productos" : raw.vista === "finalizados" ? "finalizados" : undefined,
         q: typeof raw.q === "string" ? raw.q.trim().slice(0, 120) : undefined,
         grupo: typeof raw.grupo === "string" && raw.vista !== "productos" ? raw.grupo : undefined,
@@ -53,11 +54,11 @@ export default async function ProduccionPage({ searchParams }: { searchParams: P
     const [data, equipo] = await Promise.all([
         porProducto
             ? listarGruposProduccion({ pagina: params.pagina, search: params.q, responsable, etiqueta: params.etiqueta }).then(data => ({ tipo: "productos" as const, ...data }))
-            : listarPedidosProduccion({ finalizados, pagina: params.pagina, search: params.q, grupo: params.grupo, responsable, etiqueta: params.etiqueta }).then(data => ({ tipo: "pedidos" as const, ...data })),
+            : listarPedidosProduccion({ pedidoId: enteroPositivo(params.pedidoId), finalizados, pagina: params.pagina, search: params.q, grupo: params.grupo, responsable, etiqueta: params.etiqueta }).then(data => ({ tipo: "pedidos" as const, ...data })),
         listarEquipo(),
     ])
     const pdfParams = new URLSearchParams()
-    for (const k of ["q", "grupo", "responsable", "etiqueta"] as const) if (params[k]) pdfParams.set(k, params[k]!)
+    for (const k of ["q", "grupo", "responsable", "etiqueta", "pedidoId"] as const) if (params[k]) pdfParams.set(k, params[k]!)
     const size = porProducto ? GRUPOS_POR_PAGINA : PEDIDOS_POR_PAGINA
 
     return (
@@ -70,7 +71,7 @@ export default async function ProduccionPage({ searchParams }: { searchParams: P
                     <h1 className="text-3xl font-bold text-[#3A4031] flex gap-2 items-center"><Factory size={27} /> Producción</h1>
                     <p className="text-sm text-gray-600 mt-1">Pedidos confirmados y en laboratorio.</p>
                 </div>
-                <ActualizarProduccion />
+                <div className="flex flex-wrap items-center gap-2"><Link prefetch={false} href="/admin/laboratorio?vista=planificacion" className="rounded-xl border px-3 py-2 text-sm font-semibold text-[#4A5D45]">Planificar insumos</Link><ActualizarProduccion /></div>
             </div>
             <nav aria-label="Vistas de producción" className="flex flex-wrap rounded-xl border border-[#D6D6C2] bg-white p-1 w-fit">
                 <Link prefetch={false} href={href({ responsable: params.responsable, etiqueta: params.etiqueta })} aria-current={!porProducto && !finalizados ? "page" : undefined} className={`flex items-center gap-2 px-4 py-2 rounded-lg font-semibold text-sm ${!porProducto && !finalizados ? "bg-[#4A5D45] text-white" : "text-[#4A5D45]"}`}><ListChecks size={17} /> Por pedido</Link>
@@ -85,6 +86,7 @@ export default async function ProduccionPage({ searchParams }: { searchParams: P
                 ))}
             </nav>
             <Form action="/admin/produccion" prefetch={false} className="flex flex-wrap gap-2 items-center">
+                {params.pedidoId && <input type="hidden" name="pedidoId" value={params.pedidoId} />}
                 {params.vista && <input type="hidden" name="vista" value={params.vista} />}
                 {params.grupo && <input type="hidden" name="grupo" value={params.grupo} />}
                 {params.responsable && <input type="hidden" name="responsable" value={params.responsable} />}
@@ -102,6 +104,7 @@ export default async function ProduccionPage({ searchParams }: { searchParams: P
             </Form>
             {data.tipo === "pedidos" ? (
                 <>
+                    {!!params.pedidoId && <div className="bg-[#F8F9F5] border rounded-xl p-3 flex flex-wrap gap-2 items-center justify-between text-sm text-[#4A5D45]"><span>Pedido seleccionado desde planificación.</span><Link prefetch={false} href={href({vista:params.vista})} className="underline">Ver todos los pedidos</Link></div>}
                     {!!params.grupo && <div className="bg-amber-50 rounded-xl p-3 flex gap-2 items-center justify-between text-sm text-amber-900">
                         <span>{data.referencia ? `Pedidos con: ${data.referencia}` : "El producto de referencia ya no existe."}</span>
                         <Link href={href({ vista: "productos", responsable: params.responsable, etiqueta: params.etiqueta })} prefetch={false} className="underline shrink-0">Ver grupos</Link>
