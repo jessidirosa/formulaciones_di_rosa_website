@@ -5,6 +5,8 @@ CREATE TABLE "LabInsumo" (
     "codigo" TEXT NOT NULL,
     "nombre" TEXT NOT NULL,
     "tipo" TEXT NOT NULL DEFAULT 'MATERIA_PRIMA',
+    "articulo" TEXT,
+    "nombreComercial" TEXT,
     "unidad" TEXT,
     "stock" DECIMAL(18,6),
     "minimo" DECIMAL(18,6),
@@ -42,7 +44,9 @@ CREATE TABLE "LabCompra" (
     "fecha" DATE NOT NULL,
     "cantidad" DECIMAL(18,6),
     "unidad" TEXT,
-    "importe" DECIMAL(20,2) NOT NULL,
+    "importe" DECIMAL(20,2),
+    "precioNeto" DECIMAL(20,8),
+    "precioFinal" DECIMAL(20,8),
     "historica" BOOLEAN NOT NULL DEFAULT false,
     "origen" JSONB,
     "notas" TEXT,
@@ -280,7 +284,7 @@ ALTER TABLE "LabInsumo" ADD CONSTRAINT "LabInsumo_valores_check" CHECK (
     ("costoUnitario" IS NULL OR ("costoUnitario" >= 0 AND "unidad" IS NOT NULL)) AND
     ("unidad" IS NULL OR "unidad" IN ('g','ml','u'))
 );
-ALTER TABLE "LabCompra" ADD CONSTRAINT "LabCompra_valores_check" CHECK ("importe" >= 0 AND ("cantidad" IS NULL OR "cantidad" > 0) AND ("historica" OR ("cantidad" IS NOT NULL AND "unidad" IS NOT NULL AND "unidad" IN ('g','ml','u'))));
+ALTER TABLE "LabCompra" ADD CONSTRAINT "LabCompra_valores_check" CHECK (("importe" IS NULL OR "importe" >= 0) AND ("precioNeto" IS NULL OR "precioNeto" >= 0) AND ("precioFinal" IS NULL OR "precioFinal" >= 0) AND ("cantidad" IS NULL OR "cantidad" > 0) AND ("historica" OR ("importe" IS NOT NULL AND "cantidad" IS NOT NULL AND "unidad" IS NOT NULL AND "unidad" IN ('g','ml','u'))));
 ALTER TABLE "LabMovimiento" ADD CONSTRAINT "LabMovimiento_saldo_check" CHECK ("saldo" >= 0 AND "cantidad" >= 0 AND ("saldoAnterior" IS NULL OR "saldoAnterior" >= 0) AND "unidad" IN ('g','ml','u') AND "tipo" IN ('CONTEO','ENTRADA','SALIDA'));
 ALTER TABLE "LabComponente" ADD CONSTRAINT "LabComponente_cantidad_check" CHECK (NOT "validado" OR ("cantidad" IS NOT NULL AND "cantidad" > 0 AND "unidad" IS NOT NULL AND "insumoCodigo" IS NOT NULL));
 CREATE UNIQUE INDEX "LabPresentacion_producto_base_key" ON "LabPresentacion" ("productoId") WHERE "vinculoTipo" = 'BASE';

@@ -1,5 +1,6 @@
 import type { Prisma } from "@prisma/client"
 import { claveProveedor, LabError } from "./calculos"
+import { leerExcelOriginal } from "./importar-original"
 
 type Fila = Record<string, string | number | boolean | null>
 type FilaOrigen = { fila: number; datos: Fila }
@@ -55,6 +56,7 @@ export async function leerExcel(buffer: Buffer) {
     const ExcelJS = await import("exceljs")
     const workbook = new ExcelJS.Workbook()
     await workbook.xlsx.load(buffer as unknown as Parameters<typeof workbook.xlsx.load>[0])
+    if (workbook.getWorksheet("COMPRA DROGAS") && workbook.getWorksheet("COMPRA ENVASES")) return leerExcelOriginal(workbook)
     function hoja(name: string, keys: string[]) {
         const sheet = workbook.getWorksheet(name)
         if (!sheet || sheet.rowCount > 5000 || sheet.columnCount > 80) throw new LabError(`No se encontró la hoja ${name} o excede el límite de filas.`)
@@ -143,4 +145,8 @@ export async function leerExcel(buffer: Buffer) {
 export type Importacion = Awaited<ReturnType<typeof leerExcel>>
 export function resumenImportacion(data: Importacion) {
     return { insumos: data.insumos.length, proveedores: data.proveedores.length, compras: data.compras.length, formulas: data.formulas.length, componentes: data.componentes.length, envases: data.envases.length, piezas: data.piezas.length, presentaciones: data.presentaciones.length, kits: data.kits.length }
+}
+
+export function advertenciasImportacion(data: Importacion) {
+    return {comprasSinPrecioFinal:data.compras.filter(c=>("precioNeto" in c)&&("precioFinal" in c)&&c.precioFinal==null).length, comprasSinProveedor:data.compras.filter(c=>!c.claveProveedor).length, componentesSinInsumo:data.componentes.filter(c=>!c.insumoCodigo).length}
 }

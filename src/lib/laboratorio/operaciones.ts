@@ -65,7 +65,7 @@ export async function ejecutarOperacion(f: FormData, actor: Actor) {
             const costoManual = numero(f.get("costoManual"), "costo por unidad", {optional:true, scale:8})
             if (!unidad && (minimo != null || costoManual != null)) throw new LabError("Confirmá la unidad antes de ingresar el mínimo o costo.")
             if (unidad && minimo != null) cantidadValida(unidad, minimo)
-            const data = {nombre, tipo, unidad, minimo, costoManual, notas: txt(f,"notas",2000)||null, activo: f.get("activo") !== "no"}
+            const data = {nombre, tipo, unidad, minimo, costoManual, articulo:txt(f,"articulo",300)||null,nombreComercial:txt(f,"nombreComercial",300)||null,notas: txt(f,"notas",2000)||null, activo: f.get("activo") !== "no"}
             if (nuevo) {
                 const codigo = txt(f, "codigo", 40) ? code(f) : newCode("I")
                 await prisma.labInsumo.create({data:{codigo, ...data, costoUnitario:costoManual}})

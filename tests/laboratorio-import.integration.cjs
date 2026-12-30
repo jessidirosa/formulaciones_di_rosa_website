@@ -1,0 +1,32 @@
+/* Run ONLY on an isolated migrated local PostgreSQL database; actual file stays local. */
+const assert=require('node:assert/strict')
+const fs=require('node:fs')
+const {PrismaClient}=require('@prisma/client')
+if(process.env.LAB_INTEGRATION!=='1')throw Error('Requires explicit local test flag')
+const url=new URL(process.env.DATABASE_URL||'')
+if(url.hostname!=='127.0.0.1'||!url.pathname.startsWith('/lab_test'))throw Error('Use disposable local lab_test database only')
+require('ts-node').register({compilerOptions:{module:'CommonJS',moduleResolution:'node'}})
+const {leerExcel,resumenImportacion}=require('../src/lib/laboratorio/importar.ts')
+const {persistirImportacion}=require('../src/lib/laboratorio/persistir-importacion.ts')
+const prisma=new PrismaClient()
+async function snapshot(){
+    return JSON.stringify(await Promise.all([prisma.producto.findMany(),prisma.presentacion.findMany(),prisma.user.findMany(),prisma.pedido.findMany(),prisma.pedidoItem.findMany()]))
+}
+;(async()=>{
+    const d=await leerExcel(fs.readFileSync(process.env.LAB_ORIGINAL_XLSX))
+    const before=await snapshot()
+    const bad={...d,componentes:[...d.componentes,{formulaCodigo:'NO-EXISTS',tipo:'Insumo'}]}
+    await assert.rejects(()=>persistirImportacion(prisma,bad,'fixture inválido',1))
+    assert.equal(await prisma.labInsumo.count(),0)
+    assert.equal(await prisma.labImportacion.count(),0)
+    const counts=resumenImportacion(d)
+    await persistirImportacion(prisma,d,'Prueba privada del original',1)
+    assert.deepEqual(await Promise.all([prisma.labInsumo.count(),prisma.labCompra.count(),prisma.labFormula.count(),prisma.labPresentacion.count(),prisma.labComponente.count(),prisma.labEnvase.count(),prisma.labEnvasePieza.count()]),[counts.insumos,counts.compras,counts.formulas,counts.presentaciones,counts.componentes,counts.envases,counts.piezas])
+    assert.equal(await prisma.labMovimiento.count(),0)
+    assert.equal(await prisma.labInsumo.count({where:{stock:{not:null}}}),0)
+    assert.equal(await prisma.labCompra.count({where:{historica:false}}),0)
+    assert.equal(await prisma.labPresentacion.count({where:{productoId:{not:null}}}),0)
+    await assert.rejects(()=>persistirImportacion(prisma,d,'Carga repetida',1),/no se sobrescriben/)
+    assert.equal(await snapshot(),before)
+    console.log('PASS transactional import, rollback on invalid FK, duplicate rejection, no opening stock or changes to existing business records',counts)
+})().finally(()=>prisma.$disconnect()).catch(e=>{console.error(e.name,e.message);process.exitCode=1})

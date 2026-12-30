@@ -304,6 +304,8 @@ model LabInsumo {
   codigo String @id
   nombre String
   tipo String @default("MATERIA_PRIMA")
+  articulo String?
+  nombreComercial String?
   unidad String?
   stock Decimal? @db.Decimal(18, 6)
   minimo Decimal? @db.Decimal(18, 6)
@@ -343,7 +345,9 @@ model LabCompra {
   fecha DateTime @db.Date
   cantidad Decimal? @db.Decimal(18, 6)
   unidad String?
-  importe Decimal @db.Decimal(20, 2)
+  importe Decimal? @db.Decimal(20, 2)
+  precioNeto Decimal? @db.Decimal(20, 8)
+  precioFinal Decimal? @db.Decimal(20, 8)
   historica Boolean @default(false)
   origen Json?
   notas String?

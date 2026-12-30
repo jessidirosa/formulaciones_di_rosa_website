@@ -18,7 +18,7 @@ export async function Formulas({q,filtro,pagina,codigo,nuevo}:{q:string;filtro:s
 async function DetalleFormula({codigo,nuevo}:{codigo:string;nuevo:boolean}){
     const f=nuevo?null:await prisma.labFormula.findUnique({where:{codigo},include:{componentes:{orderBy:{id:"asc"},include:{insumo:{select:selectInsumo}}},presentaciones:{select:{codigo:true,nombre:true,variante:true},take:50}}})
     if(!nuevo&&!f)return <Vacio texto="Fórmula inexistente."/>
-    const insumos=f?await prisma.labInsumo.findMany({where:{activo:true,unidad:{not:null},tipo:{not:"ENVASE"}},select:{codigo:true,nombre:true,unidad:true},orderBy:{nombre:"asc"}}):[]
+    const insumos=f?await prisma.labInsumo.findMany({where:{activo:true,unidad:{not:null},tipo:{not:"ENVASE"}},select:{codigo:true,nombre:true,unidad:true,articulo:true,nombreComercial:true},orderBy:{nombre:"asc"}}):[]
     const costo=f?costoFormula(f):null
     const opciones=(valor?:string|null)=><SelectorInsumo key={valor??"nuevo"} name="insumoCodigo" insumos={insumos} defaultValue={valor??""}/>
 
